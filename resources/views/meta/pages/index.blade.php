@@ -92,7 +92,7 @@
             <table class="w-full min-w-[1150px] text-sm" data-sortable-table>
                 <thead class="bg-white/5 text-white/70">
                     <tr>
-                        <x-sort-header :index="0" label="Cliente" />
+                        <x-sort-header :index="0" label="Clientes" />
                         <x-sort-header :index="1" label="Meta Page ID" />
                         <x-sort-header :index="2" label="Nombre" />
                         <x-sort-header :index="3" label="Estado CRM" />
@@ -107,7 +107,7 @@
                 <tbody class="divide-y divide-white/10 text-white/80">
                     @forelse($items as $item)
                         <tr class="hover:bg-white/5">
-                            <td class="px-3 py-2">{{ $item->customer?->name ?? '—' }}</td>
+                            <td class="px-3 py-2">{{ $item->customers->pluck('name')->implode(', ') ?: '—' }}</td>
                             <td class="px-3 py-2 font-semibold">{{ $item->meta_page_id }}</td>
                             <td class="px-3 py-2">{{ $item->name }}</td>
                             <td class="px-3 py-2">{{ $item->status ? 'Activa' : 'Inactiva' }}</td>

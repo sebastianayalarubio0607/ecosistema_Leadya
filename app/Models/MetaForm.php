@@ -10,6 +10,7 @@ class MetaForm extends Model
 {
     protected $fillable = [
         'meta_page_id',
+        'customer_id',
         'meta_form_id',
         'name',
         'locale',
@@ -29,6 +30,47 @@ class MetaForm extends Model
     public function page(): BelongsTo
     {
         return $this->belongsTo(MetaPage::class, 'meta_page_id');
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    /** Prioriza el dueño asignado y hereda el único cliente de la página cuando no hay ambigüedad. */
+    public function resolveCustomerId(): ?int
+    {
+        $page = $this->page;
+
+        if (! $page) {
+            return null;
+        }
+
+        $customers = $page->relationLoaded('customers')
+            ? $page->customers
+            : $page->customers()->get(['customers.id']);
+
+        if ($this->customer_id && $customers->contains('id', (int) $this->customer_id)) {
+            return (int) $this->customer_id;
+        }
+
+        return $customers->count() === 1 ? (int) $customers->first()->id : null;
+    }
+
+    /** Devuelve el cliente resuelto para mostrarlo sin cambiar la asignación guardada. */
+    public function resolvedCustomer(): ?Customer
+    {
+        $customerId = $this->resolveCustomerId();
+
+        if (! $customerId) {
+            return null;
+        }
+
+        if ($this->relationLoaded('customer') && (int) $this->customer?->id === $customerId) {
+            return $this->customer;
+        }
+
+        return $this->customer()->find($customerId);
     }
 
     public function fieldMappings(): HasMany

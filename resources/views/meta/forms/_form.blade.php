@@ -12,6 +12,22 @@
         </select>
     </div>
 
+    {{-- El dueño se elige en páginas compartidas y se infiere si la página tiene un solo cliente. --}}
+    <div class="md:col-span-2">
+        <label class="block mb-1 text-white/70">Cliente del formulario</label>
+        @php($selectedCustomer = old('customer_id', $form->customer_id ?? ''))
+        <select name="customer_id" class="w-full rounded-xl border border-white/10 p-2 bg-slate-900/60 text-white">
+            <option value="">Automático si la página tiene un solo cliente</option>
+            @foreach($customers as $customerOption)
+                <option value="{{ $customerOption->id }}" @selected((string) $selectedCustomer === (string) $customerOption->id)>
+                    {{ $customerOption->name }} (ID: {{ $customerOption->id }})
+                </option>
+            @endforeach
+        </select>
+        <p class="mt-1 text-xs text-white/50">Si la página está compartida, selecciona uno de los clientes vinculados a ella.</p>
+        @error('customer_id') <p class="mt-1 text-sm text-rose-300">{{ $message }}</p> @enderror
+    </div>
+
     <div>
         <label class="block mb-1 text-white/70">Meta Form ID *</label>
         <input name="meta_form_id" value="{{ old('meta_form_id', $form->meta_form_id ?? '') }}"

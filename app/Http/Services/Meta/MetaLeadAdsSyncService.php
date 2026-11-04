@@ -273,7 +273,8 @@ class MetaLeadAdsSyncService
         $pages = MetaPage::query()
             ->when($onlyPage, fn ($query) => $query->whereKey($onlyPage->id))
             ->where('status', true)
-            ->whereNotNull('customer_id')
+            ->whereHas('customers')
+            ->with('customers:id')
             ->orderBy('id')
             ->get();
 
@@ -321,11 +322,23 @@ class MetaLeadAdsSyncService
                         'last_error' => null,
                     ];
 
+                    // Hereda el único cliente; las páginas compartidas requieren asignación por formulario.
+                    $singleCustomerId = $page->customers->count() === 1
+                        ? (int) $page->customers->first()->id
+                        : null;
+
                     if ($form) {
+                        if ($singleCustomerId && (int) $form->customer_id !== $singleCustomerId) {
+                            $payload['customer_id'] = $singleCustomerId;
+                        }
+
                         $form->fill($payload)->save();
                         $updated++;
                     } else {
-                        MetaForm::create($payload + ['status' => false]);
+                        MetaForm::create($payload + [
+                            'customer_id' => $singleCustomerId,
+                            'status' => false,
+                        ]);
                         $created++;
                     }
                 }
@@ -381,11 +394,12 @@ class MetaLeadAdsSyncService
         //       $fromDate = $fromDate->copy()->subDays(30);
         $formsQuery = MetaForm::query()
             ->with([
-                'page',
+                'page.customers:id',
+                'customer',
                 'fieldMappings' => fn ($query) => $query->where('is_active', true)->orderBy('id'),
             ])
             ->where('status', true)
-            ->whereHas('page', fn ($query) => $query->where('status', true)->whereNotNull('customer_id'))
+            ->whereHas('page', fn ($query) => $query->where('status', true)->whereHas('customers'))
             ->whereHas('fieldMappings', fn ($query) => $query->where('is_active', true))
             ->orderBy('id');
 
@@ -403,6 +417,12 @@ class MetaLeadAdsSyncService
             try {
                 if (blank($form->page?->page_access_token)) {
                     throw new \RuntimeException('La página asociada no tiene page_access_token para consultar leads.');
+                }
+
+                $customerId = $form->resolveCustomerId();
+
+                if (! $customerId) {
+                    throw new \RuntimeException('El formulario no tiene un cliente asignado válido para esta página. Asigna el cliente antes de sincronizar leads.');
                 }
 
                 $metaFormId = $this->normalizeMetaIdentifier($form->meta_form_id);
@@ -426,7 +446,7 @@ class MetaLeadAdsSyncService
                 // Log::info('Leads fetched from Meta', ['meta_form_id' => $form->id, 'leads_count' => count($leads)]);
                 foreach ($leads as $leadData) {
                     try {
-                        $result = $this->upsertLeadFromMeta($form, $leadData);
+                        $result = $this->upsertLeadFromMeta($form, $leadData, $customerId);
                         $created += $result['created'];
                         $updated += $result['updated'];
                     } catch (\Throwable $exception) {
@@ -489,7 +509,7 @@ class MetaLeadAdsSyncService
     /**
      * Upsert a lead from Meta data.
      */
-    private function upsertLeadFromMeta(MetaForm $form, array $leadData): array
+    private function upsertLeadFromMeta(MetaForm $form, array $leadData, int $customerId): array
     {
         $leadData = $this->normalizeMetaLeadData($leadData);
         $normalizedFields = $this->normalizeFieldData($leadData['field_data'] ?? []);
@@ -519,7 +539,7 @@ class MetaLeadAdsSyncService
         }
 
         $payload = [
-            'customer_id' => $form->page->customer_id,
+            'customer_id' => $customerId,
             'meta_page_id' => $form->page->id,
             'meta_form_id' => $form->id,
             'meta_lead_id' => $leadData['id'],

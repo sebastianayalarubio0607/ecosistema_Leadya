@@ -84,7 +84,7 @@
                 </div>
 
                 <div class="ml-4 text-center text-sm text-white/60 sm:text-right sm:ml-0">
-                   Leads Quality v 1.4.6.4
+                   Leads Quality v 1.4.6.6
                 </div>
             </div>
         </div>

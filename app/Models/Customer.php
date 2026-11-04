@@ -92,7 +92,14 @@ public function legacyMetaAdAccounts(): HasMany
     return $this->hasMany(MetaAdAccount::class, 'customer_id');
 }
 
-public function metaPages(): HasMany
+/** Páginas disponibles para este cliente, incluidas las que comparte con otros. */
+public function metaPages(): BelongsToMany
+{
+    return $this->belongsToMany(MetaPage::class, 'customer_meta_page')->withTimestamps();
+}
+
+/** Relación antigua conservada para funciones que aún leen meta_pages.customer_id. */
+public function legacyMetaPages(): HasMany
 {
     return $this->hasMany(MetaPage::class, 'customer_id');
 }

@@ -75,7 +75,7 @@ class CustomerController extends Controller
         return view('customers.create', [
             'currencies' => $this->currencyOptions(),
             'defaultCurrencyId' => $this->defaultCurrencyId(),
-            'metaPages' => MetaPage::query()->orderBy('name')->get(['id', 'name', 'meta_page_id', 'customer_id', 'is_leadgen_subscribed']),
+            'metaPages' => MetaPage::query()->with('customers:id,name')->orderBy('name')->get(['id', 'name', 'meta_page_id', 'customer_id', 'is_leadgen_subscribed']),
             'selectedMetaPageIds' => old('meta_page_ids', []),
             'metaAdAccounts' => $this->metaAdAccountOptions(),
             'selectedMetaAdAccountIds' => old('meta_ad_account_ids', []),
@@ -151,11 +151,7 @@ class CustomerController extends Controller
         $customer = DB::transaction(function () use ($data, $metaPageIds, $metaAdAccountIds, $defaultMetaAdAccountIds, $metaWhatsappIds, $newMetaAdAccount, $newMetaWhatsapp) {
             $customer = Customer::create($data);
 
-            if (! empty($metaPageIds)) {
-                MetaPage::query()
-                    ->whereIn('id', $metaPageIds)
-                    ->update(['customer_id' => $customer->id]);
-            }
+            $this->syncCustomerMetaPages($customer, $metaPageIds);
 
             $this->syncCustomerMetaAdAccounts($customer, $metaAdAccountIds, $defaultMetaAdAccountIds);
             $this->createCustomerMetaAdAccount($customer, $newMetaAdAccount);
@@ -215,7 +211,7 @@ class CustomerController extends Controller
             'customer' => $customer,
             'currencies' => $this->currencyOptions(),
             'defaultCurrencyId' => $this->defaultCurrencyId(),
-            'metaPages' => MetaPage::query()->orderBy('name')->get(['id', 'name', 'meta_page_id', 'customer_id', 'is_leadgen_subscribed']),
+            'metaPages' => MetaPage::query()->with('customers:id,name')->orderBy('name')->get(['id', 'name', 'meta_page_id', 'customer_id', 'is_leadgen_subscribed']),
             'selectedMetaPageIds' => old('meta_page_ids', $customer->metaPages->pluck('id')->all()),
             'metaAdAccounts' => $this->metaAdAccountOptions(),
             'selectedMetaAdAccountIds' => old('meta_ad_account_ids', $customer->metaAdAccounts->pluck('id')->all()),
@@ -336,16 +332,23 @@ class CustomerController extends Controller
 
     private function syncCustomerMetaPages(Customer $customer, array $metaPageIds): void
     {
-        MetaPage::query()
-            ->where('customer_id', $customer->id)
-            ->when(! empty($metaPageIds), fn ($query) => $query->whereNotIn('id', $metaPageIds))
-            ->update(['customer_id' => null]);
+        // Sincroniza las páginas de este cliente sin quitar vínculos de otros clientes.
+        $previousPageIds = $customer->metaPages()->pluck('meta_pages.id')->map(fn ($id) => (int) $id);
+        $nextPageIds = collect($metaPageIds)->map(fn ($id) => (int) $id)->unique()->values();
+        $customer->metaPages()->sync($nextPageIds->all());
 
-        if (! empty($metaPageIds)) {
-            MetaPage::query()
-                ->whereIn('id', $metaPageIds)
-                ->update(['customer_id' => $customer->id]);
-        }
+        // Mantiene la columna anterior solo cuando la página tiene exactamente un cliente.
+        $touchedPageIds = $previousPageIds->merge($nextPageIds)->unique()->values();
+        MetaPage::query()->whereIn('id', $touchedPageIds)->with('customers:id')->get()->each(function (MetaPage $page): void {
+            $customerIds = $page->customers->pluck('id');
+            $legacyCustomerId = $customerIds->count() === 1 ? (int) $customerIds->first() : null;
+
+            $currentLegacyCustomerId = $page->customer_id === null ? null : (int) $page->customer_id;
+
+            if ($currentLegacyCustomerId !== $legacyCustomerId) {
+                $page->forceFill(['customer_id' => $legacyCustomerId])->save();
+            }
+        });
     }
 
     private function extractNewMetaAdAccountData(array $payload): ?array

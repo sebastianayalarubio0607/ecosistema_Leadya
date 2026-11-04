@@ -16,7 +16,7 @@
 @section('content')
     <div class="grid gap-4">
         <div class="rounded-2xl border border-white/10 bg-zinc-950/25 backdrop-blur p-6 text-white/80 space-y-4">
-            <div><span class="text-white/50">Cliente:</span> {{ $page->customer?->name ?? '—' }}</div>
+            <div><span class="text-white/50">Clientes:</span> {{ $page->customers->pluck('name')->implode(', ') ?: '—' }}</div>
             <div><span class="text-white/50">Meta Page ID:</span> {{ $page->meta_page_id }}</div>
             <div><span class="text-white/50">Nombre:</span> {{ $page->name }}</div>
             <div><span class="text-white/50">Estado CRM:</span> {{ $page->status ? 'Activa' : 'Inactiva' }}</div>

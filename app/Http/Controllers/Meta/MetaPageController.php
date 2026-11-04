@@ -22,9 +22,9 @@ class MetaPageController extends Controller
     public function index(Request $request)
     {
         $items = MetaPage::query()
-            ->with(['customer:id,name'])
+            ->with(['customer:id,name', 'customers:id,name'])
             ->withCount('forms')
-            ->when($request->filled('customer_id'), fn ($query) => $query->where('customer_id', $request->integer('customer_id')))
+            ->when($request->filled('customer_id'), fn ($query) => $query->whereHas('customers', fn ($customers) => $customers->whereKey($request->integer('customer_id'))))
             ->when($request->filled('meta_page_id'), fn ($query) => $query->where('meta_page_id', 'like', '%'.$request->string('meta_page_id')->toString().'%'))
             ->when($request->filled('name'), fn ($query) => $query->where('name', 'like', '%'.$request->string('name')->toString().'%'))
             ->when($request->filled('status'), fn ($query) => $query->where('status', (bool) $request->integer('status')))
@@ -70,6 +70,7 @@ class MetaPageController extends Controller
     public function store(MetaPageRequest $request): RedirectResponse
     {
         $page = MetaPage::create($request->validated());
+        $this->syncLegacyCustomerAssociation($page);
 
         return redirect()
             ->route('meta.pages.show', $page)
@@ -79,7 +80,7 @@ class MetaPageController extends Controller
     public function show(MetaPage $page)
     {
         $page->load([
-            'customer:id,name',
+            'customers:id,name',
             'forms' => fn ($query) => $query->orderBy('name'),
             'statusHistories' => fn ($query) => $query->with('webhookEvent:id,object,field')->orderByDesc('consulted_at')->limit(15),
         ]);
@@ -89,6 +90,8 @@ class MetaPageController extends Controller
 
     public function edit(MetaPage $page)
     {
+        $page->load('customers:id,name');
+
         return view('meta.pages.edit', [
             'page' => $page,
             'customers' => Customer::query()->orderBy('name')->get(['id', 'name']),
@@ -97,7 +100,24 @@ class MetaPageController extends Controller
 
     public function update(MetaPageRequest $request, MetaPage $page): RedirectResponse
     {
-        $page->update($request->validated());
+        $attributes = $request->validated();
+
+        // El editor anterior sirve para páginas de un solo dueño y preserva vínculos compartidos.
+        $hasSharedCustomers = $page->customers()->count() > 1;
+        if ($hasSharedCustomers) {
+            if (filled($attributes['customer_id'] ?? null)) {
+                return back()->withErrors([
+                    'customer_id' => 'Esta página está compartida. Administra sus clientes desde la configuración de cada cliente.',
+                ])->withInput();
+            }
+
+            $attributes['customer_id'] = null;
+        }
+
+        $page->update($attributes);
+        if (! $hasSharedCustomers) {
+            $this->syncLegacyCustomerAssociation($page);
+        }
 
         return redirect()
             ->route('meta.pages.show', $page)
@@ -139,5 +159,11 @@ class MetaPageController extends Controller
         SyncMetaPageStatusJob::dispatch((int) $page->id, 'manual');
 
         return back()->with('success', 'Consulta de estado de la pagina Meta enviada a la cola.');
+    }
+
+    /** Refleja la asignación singular del editor anterior en la relación múltiple. */
+    private function syncLegacyCustomerAssociation(MetaPage $page): void
+    {
+        $page->customers()->sync($page->customer_id ? [(int) $page->customer_id] : []);
     }
 }

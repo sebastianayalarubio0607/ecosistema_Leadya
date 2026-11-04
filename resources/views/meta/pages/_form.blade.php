@@ -1,7 +1,7 @@
 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
     <div class="md:col-span-2">
         <label class="block mb-1 text-white/70">Cliente</label>
-        @php($selectedCustomer = old('customer_id', $page->customer_id ?? ''))
+        @php($selectedCustomer = old('customer_id', $page->customers->count() > 1 ? '' : ($page->customer_id ?? '')))
         <select name="customer_id" class="w-full rounded-xl border border-white/10 p-2 bg-slate-900/60 text-white">
             <option value="">-- Sin asignar --</option>
             @foreach($customers as $customer)
@@ -10,6 +10,10 @@
                 </option>
             @endforeach
         </select>
+        @if($page->customers->count() > 1)
+            <p class="mt-1 text-xs text-white/50">Página compartida: administra sus clientes desde cada cliente. Este campo no cambiará esas asociaciones.</p>
+        @endif
+        @error('customer_id') <p class="mt-1 text-sm text-rose-300">{{ $message }}</p> @enderror
     </div>
 
     <div>

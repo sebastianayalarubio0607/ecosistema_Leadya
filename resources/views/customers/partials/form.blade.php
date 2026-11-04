@@ -203,6 +203,7 @@
     <div>
         <label class="block mb-2 text-white/70">Meta Pages asociadas</label>
         <div class="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-3">
+            <p class="text-xs text-white/50">Una página puede asociarse a varios clientes. Los formularios de una página compartida se asignan individualmente.</p>
             @forelse(($metaPages ?? collect()) as $metaPage)
                 <x-toggle-switch
                     name="meta_page_ids[]"
@@ -216,8 +217,8 @@
                         <span class="inline-flex w-fit rounded-lg border px-2 py-0.5 text-[11px] font-semibold {{ $metaPage->is_leadgen_subscribed ? 'bg-emerald-500/15 border-emerald-300/30 text-emerald-200' : 'bg-rose-500/15 border-rose-300/30 text-rose-200' }}">
                             Leadgen: {{ $metaPage->is_leadgen_subscribed ? 'Suscrita' : 'No suscrita' }}
                         </span>
-                        @if($metaPage->customer_id && $metaPage->customer_id !== ($customer->id ?? null))
-                            <span class="block text-xs text-amber-300">Actualmente asignada a otro customer</span>
+                        @if($metaPage->customers->isNotEmpty())
+                            <span class="block text-xs text-white/50">Clientes vinculados: {{ $metaPage->customers->pluck('name')->implode(', ') }}</span>
                         @endif
                     </span>
                 </x-toggle-switch>

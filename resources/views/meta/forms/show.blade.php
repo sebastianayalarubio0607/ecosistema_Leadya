@@ -11,7 +11,7 @@
 @section('content')
     <div class="grid gap-4">
         <div class="rounded-2xl border border-white/10 bg-zinc-950/25 backdrop-blur p-6 text-white/80 space-y-4">
-            <div><span class="text-white/50">Cliente:</span> {{ $form->page?->customer?->name ?? '—' }}</div>
+            <div><span class="text-white/50">Cliente:</span> {{ $form->resolvedCustomer()?->name ?? 'Pendiente de asignar' }}</div>
             <div><span class="text-white/50">Página:</span> {{ $form->page?->name ?? '—' }}</div>
             <div><span class="text-white/50">Meta Form ID:</span> {{ $form->meta_form_id }}</div>
             <div><span class="text-white/50">Nombre:</span> {{ $form->name }}</div>

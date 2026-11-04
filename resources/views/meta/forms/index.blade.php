@@ -58,7 +58,7 @@
                 <tbody class="divide-y divide-white/10 text-white/80">
                     @forelse($items as $item)
                         <tr class="hover:bg-white/5">
-                            <td class="px-3 py-2">{{ $item->page?->customer?->name ?? '—' }}</td>
+                            <td class="px-3 py-2">{{ $item->resolvedCustomer()?->name ?? 'Pendiente de asignar' }}</td>
                             <td class="px-3 py-2">{{ $item->page?->name ?? '—' }}</td>
                             <td class="px-3 py-2">
                                 <div class="font-medium text-white">{{ $item->name }}</div>

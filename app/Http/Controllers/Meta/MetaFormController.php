@@ -7,10 +7,12 @@ use App\Http\Requests\Meta\MetaFormRequest;
 use App\Http\Services\Meta\MetaLeadAdsSyncService;
 use App\Jobs\SyncMetaFormsJob;
 use App\Jobs\SyncMetaLeadsJob;
+use App\Models\Customer;
 use App\Models\MetaForm;
 use App\Models\MetaPage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Controlador para gestionar los formularios de Meta en la app
@@ -20,7 +22,7 @@ class MetaFormController extends Controller
     public function index(Request $request)
     {
         $items = MetaForm::query()
-            ->with(['page:id,customer_id,name', 'page.customer:id,name'])
+            ->with(['customer:id,name', 'page:id,customer_id,name', 'page.customers:id,name'])
             ->withCount('fieldMappings')
             ->when($request->filled('meta_page_id'), fn ($query) => $query->where('meta_page_id', $request->integer('meta_page_id')))
             ->when($request->filled('status'), fn ($query) => $query->where('status', (bool) $request->integer('status')))
@@ -47,12 +49,14 @@ class MetaFormController extends Controller
         return view('meta.forms.create', [
             'form' => new MetaForm(['status' => false]),
             'pages' => MetaPage::query()->orderBy('name')->get(['id', 'name', 'customer_id']),
+            'customers' => Customer::query()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
     public function store(MetaFormRequest $request): RedirectResponse
     {
-        $form = MetaForm::create($request->validated());
+        $attributes = $this->resolveFormOwnership($request->validated());
+        $form = MetaForm::create($attributes);
 
         return redirect()
             ->route('meta.forms.show', $form)
@@ -62,7 +66,8 @@ class MetaFormController extends Controller
     public function show(MetaForm $form, MetaLeadAdsSyncService $service)
     {
         $form->load([
-            'page.customer:id,name',
+            'customer:id,name',
+            'page.customers:id,name',
             'fieldMappings' => fn ($query) => $query->orderBy('id'),
         ]);
 
@@ -77,12 +82,13 @@ class MetaFormController extends Controller
         return view('meta.forms.edit', [
             'form' => $form,
             'pages' => MetaPage::query()->orderBy('name')->get(['id', 'name', 'customer_id']),
+            'customers' => Customer::query()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
     public function update(MetaFormRequest $request, MetaForm $form): RedirectResponse
     {
-        $form->update($request->validated());
+        $form->update($this->resolveFormOwnership($request->validated()));
 
         return redirect()
             ->route('meta.forms.show', $form)
@@ -110,5 +116,29 @@ class MetaFormController extends Controller
         SyncMetaFormsJob::dispatch();
 
         return back()->with('success', 'Sincronización global de formularios enviada a la cola.');
+    }
+
+    /** Valida que el cliente pertenezca a la página e infiere dueño si solo hay uno. */
+    private function resolveFormOwnership(array $attributes): array
+    {
+        $page = MetaPage::query()->with('customers:id')->findOrFail($attributes['meta_page_id']);
+        $customerIds = $page->customers->pluck('id')->map(fn ($id) => (int) $id);
+        $customerId = isset($attributes['customer_id']) ? (int) $attributes['customer_id'] : null;
+
+        if ($customerId && ! $customerIds->contains($customerId)) {
+            throw ValidationException::withMessages([
+                'customer_id' => 'El cliente seleccionado no está asociado a la página Meta elegida.',
+            ]);
+        }
+
+        if ($customerIds->count() > 1 && ! $customerId) {
+            throw ValidationException::withMessages([
+                'customer_id' => 'Esta página está asociada a varios clientes. Asigna este formulario a uno de ellos.',
+            ]);
+        }
+
+        $attributes['customer_id'] = $customerId ?: ($customerIds->count() === 1 ? (int) $customerIds->first() : null);
+
+        return $attributes;
     }
 }
