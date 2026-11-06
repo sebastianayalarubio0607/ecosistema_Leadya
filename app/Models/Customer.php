@@ -27,6 +27,15 @@ class Customer extends Model
 
     protected static function booted(): void
     {
+        static::addGlobalScope('assigned_customers', function ($query): void {
+            $user = \Illuminate\Support\Facades\Auth::guard('web')->user();
+            if (! $user || $user->isSuperAdmin()) {
+                return;
+            }
+            $query->whereIn('customers.id', \Illuminate\Support\Facades\DB::table('customer_user')
+                ->where('user_id', $user->id)->select('customer_id'));
+        });
+
         static::created(function (Customer $customer): void {
             CustomerActionHistory::recordForCustomer(
                 $customer,

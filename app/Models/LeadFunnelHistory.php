@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class LeadFunnelHistory extends Model
 {
+    use \App\Models\Concerns\ScopesThroughCustomerRelation;
+
+    protected const CUSTOMER_SCOPE_RELATION = 'lead';
     protected $table = 'lead_funnel_histories';
 
     protected $fillable = [

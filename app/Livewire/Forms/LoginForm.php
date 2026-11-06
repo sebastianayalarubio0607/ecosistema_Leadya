@@ -2,8 +2,10 @@
 
 namespace App\Livewire\Forms;
 
+use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -29,9 +31,33 @@ class LoginForm extends Form
     public function authenticate(): void
     {
         $this->ensureIsNotRateLimited();
+        $user = User::query()->where('email', $this->email)->first();
+
+        if ($user && $user->estado_logueo !== 'activo') {
+            throw ValidationException::withMessages(['form.email' => 'La cuenta está bloqueada. Restablece tu contraseña para volver a ingresar.']);
+        }
+        if ($user && ! $user->estado_suscripcion) {
+            throw ValidationException::withMessages(['form.email' => 'La suscripción está desactivada. Contacta al administrador.']);
+        }
 
         if (! Auth::attempt($this->only(['email', 'password']), $this->remember)) {
             RateLimiter::hit($this->throttleKey());
+            if ($user) {
+                DB::transaction(function () use ($user): void {
+                    $lockedUser = User::query()->lockForUpdate()->find($user->id);
+                    if (! $lockedUser || $lockedUser->estado_logueo !== 'activo') {
+                        return;
+                    }
+                    $attempts = (int) $lockedUser->failed_login_attempts + 1;
+                    $lockedUser->forceFill([
+                        'failed_login_attempts' => min($attempts, 5),
+                        'estado_logueo' => $attempts >= 5 ? 'bloqueado' : 'activo',
+                    ])->save();
+                });
+            }
+            if ($user && $user->fresh()->estado_logueo === 'bloqueado') {
+                throw ValidationException::withMessages(['form.email' => 'La cuenta se bloqueó por cinco intentos fallidos. Restablece tu contraseña para volver a ingresar.']);
+            }
 
             throw ValidationException::withMessages([
                 'form.email' => trans('auth.failed'),
@@ -39,6 +65,10 @@ class LoginForm extends Form
         }
 
         RateLimiter::clear($this->throttleKey());
+        if ($user) {
+            $user->forceFill(['failed_login_attempts' => 0])->save();
+            session()->put('auth.session_version', (int) $user->session_version);
+        }
     }
 
     /**

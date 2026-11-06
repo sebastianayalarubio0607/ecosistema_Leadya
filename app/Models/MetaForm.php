@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MetaForm extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     protected $fillable = [
         'meta_page_id',
         'customer_id',

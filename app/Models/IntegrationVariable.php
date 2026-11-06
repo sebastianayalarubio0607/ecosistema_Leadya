@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class IntegrationVariable extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\ScopesThroughCustomerRelation;
+
+    protected const CUSTOMER_SCOPE_RELATION = 'integration';
 
     protected $fillable = [
         'integration_id',

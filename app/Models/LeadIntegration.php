@@ -8,6 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 class LeadIntegration extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\ScopesThroughCustomerRelation;
+
+    protected const CUSTOMER_SCOPE_RELATION = 'lead';
 
     protected $fillable = [
         'lead_id',

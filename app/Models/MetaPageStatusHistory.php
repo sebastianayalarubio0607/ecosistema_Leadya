@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class MetaPageStatusHistory extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     protected $fillable = [
         'customer_id',
         'meta_page_id',

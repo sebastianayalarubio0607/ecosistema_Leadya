@@ -11,6 +11,18 @@ use Illuminate\Support\Facades\Schema;
 
 class MetaAdAccount extends Model
 {
+    protected static function booted(): void
+    {
+        static::addGlobalScope('assigned_customers', function ($query): void {
+            $user = \Illuminate\Support\Facades\Auth::guard('web')->user();
+            if (! $user || $user->isSuperAdmin()) {
+                return;
+            }
+            $ids = \Illuminate\Support\Facades\DB::table('customer_user')->where('user_id', $user->id)->select('customer_id');
+            $query->where(fn ($builder) => $builder->whereIn('meta_ad_accounts.customer_id', $ids)
+                ->orWhereHas('customers', fn ($customers) => $customers->whereIn('customers.id', $ids)));
+        });
+    }
     protected $fillable = [
         'customer_id',
         'meta_account_id',

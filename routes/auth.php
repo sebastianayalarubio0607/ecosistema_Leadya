@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Auth\VerifyEmailController;
+use App\Livewire\Actions\Logout;
+use App\Livewire\Admin\AccessControlManager;
 use App\Http\Controllers\CrmState\CrmStateWebController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\CustomerController;
@@ -47,7 +49,14 @@ Route::middleware('guest')->group(function () {
     Volt::route('reset-password/{token}', 'pages.auth.reset-password')->name('password.reset');
 });
 
-Route::middleware('auth')->group(function () {
+// Keep logout available even when subscription middleware revokes application access.
+Route::post('logout', function (Logout $logout) {
+    $logout();
+
+    return redirect()->route('login');
+})->middleware('auth')->name('logout');
+
+Route::middleware(['auth', 'app.access', 'permission'])->group(function () {
 
         /**
          *  Resource routes for managing qualifications, CRM states, and funnels. These routes are defined using the Route::resource method, which automatically creates standard CRUD routes for each resource. The controllers specified for each resource will handle the corresponding requests for creating, reading, updating, and deleting records related to qualifications, CRM states, and funnels.
@@ -78,8 +87,10 @@ Route::middleware('auth')->group(function () {
         ->name('verification.verify');
 
     Volt::route('confirm-password', 'pages.auth.confirm-password')->name('password.confirm');
-    Volt::route('register', 'pages.auth.register')->name('register');
 
+    Route::get('configuracion/usuarios', AccessControlManager::class)->defaults('section', 'usuarios')->name('configuracion.usuarios.index');
+    Route::get('configuracion/roles', AccessControlManager::class)->defaults('section', 'roles')->name('configuracion.roles.index');
+    Route::get('configuracion/permisos', AccessControlManager::class)->defaults('section', 'permisos')->name('configuracion.permisos.index');
     Route::resource('customers', CustomerController::class);
     Route::resource('currencies', CurrencyController::class);
     Route::resource('integrationtypes', IntegrationtypeWebController::class);

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class FacebookConversionLog extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     protected $fillable = [
         
         'customer_id',

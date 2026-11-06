@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class GoogleAdsCredential extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     protected $fillable = [
         'mcc_developer_token',
         'client_id',

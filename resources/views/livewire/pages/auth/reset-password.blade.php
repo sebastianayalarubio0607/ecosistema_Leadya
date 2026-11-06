@@ -3,6 +3,7 @@
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules;
@@ -48,7 +49,11 @@ new #[Layout('layouts.guest')] class extends Component
                 $user->forceFill([
                     'password' => Hash::make($this->password),
                     'remember_token' => Str::random(60),
+                    'failed_login_attempts' => 0,
+                    'estado_logueo' => 'activo',
+                    'session_version' => (int) $user->session_version + 1,
                 ])->save();
+                RateLimiter::clear(Str::transliterate(Str::lower($user->email).'|'.request()->ip()));
 
                 event(new PasswordReset($user));
             }
@@ -70,36 +75,34 @@ new #[Layout('layouts.guest')] class extends Component
 }; ?>
 
 <div>
-    <form wire:submit="resetPassword">
-        <!-- Email Address -->
+    <div class="mb-6">
+        <p class="text-xs font-semibold uppercase tracking-[.2em] text-teal-200">Seguridad de tu cuenta</p>
+        <h1 class="mt-2 text-2xl font-bold text-white">Restablece tu contraseña</h1>
+        <p class="mt-2 text-sm leading-6 text-white/60">Elige una contraseña segura para volver a ingresar.</p>
+    </div>
+
+    <form wire:submit="resetPassword" class="space-y-5">
         <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input wire:model="email" id="email" class="block mt-1 w-full" type="email" name="email" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+            <label for="email" class="mb-2 block text-sm font-medium text-white/85">Correo electrónico</label>
+            <input wire:model="email" id="email" class="block w-full rounded-xl border border-white/15 bg-white/[.07] px-4 py-3 text-white focus:border-teal-300 focus:outline-none focus:ring-2 focus:ring-teal-300/20" type="email" name="email" required autofocus autocomplete="username" />
+            <x-input-error :messages="$errors->get('email')" class="mt-2 text-rose-200" />
         </div>
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-            <x-text-input wire:model="password" id="password" class="block mt-1 w-full" type="password" name="password" required autocomplete="new-password" />
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
+        <div>
+            <label for="password" class="mb-2 block text-sm font-medium text-white/85">Nueva contraseña</label>
+            <input wire:model="password" id="password" class="block w-full rounded-xl border border-white/15 bg-white/[.07] px-4 py-3 text-white focus:border-teal-300 focus:outline-none focus:ring-2 focus:ring-teal-300/20" type="password" name="password" required autocomplete="new-password" />
+            <x-input-error :messages="$errors->get('password')" class="mt-2 text-rose-200" />
         </div>
 
-        <!-- Confirm Password -->
-        <div class="mt-4">
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
-
-            <x-text-input wire:model="password_confirmation" id="password_confirmation" class="block mt-1 w-full"
-                          type="password"
-                          name="password_confirmation" required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
+        <div>
+            <label for="password_confirmation" class="mb-2 block text-sm font-medium text-white/85">Confirma la nueva contraseña</label>
+            <input wire:model="password_confirmation" id="password_confirmation" class="block w-full rounded-xl border border-white/15 bg-white/[.07] px-4 py-3 text-white focus:border-teal-300 focus:outline-none focus:ring-2 focus:ring-teal-300/20" type="password" name="password_confirmation" required autocomplete="new-password" />
+            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2 text-rose-200" />
         </div>
 
-        <div class="flex items-center justify-end mt-4">
-            <x-primary-button>
-                {{ __('Reset Password') }}
-            </x-primary-button>
-        </div>
+        <button type="submit" class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-gradient-to-r from-purple-500 to-teal-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-purple-950/25 transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60" wire:loading.attr="disabled" wire:target="resetPassword">
+            <span wire:loading.remove wire:target="resetPassword">Guardar contraseña</span>
+            <span wire:loading wire:target="resetPassword">Guardando…</span>
+        </button>
     </form>
 </div>

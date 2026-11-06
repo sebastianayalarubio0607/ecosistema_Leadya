@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class AlertRule extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     protected $guarded = ['id'];
 
     protected $casts = ['enabled' => 'boolean', 'requires_response' => 'boolean', 'weekdays' => 'array', 'starts_at' => 'datetime', 'ends_at' => 'datetime'];

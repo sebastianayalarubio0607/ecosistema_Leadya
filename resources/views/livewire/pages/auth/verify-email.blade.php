@@ -1,6 +1,5 @@
 <?php
 
-use App\Livewire\Actions\Logout;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Livewire\Attributes\Layout;
@@ -24,35 +23,28 @@ new #[Layout('layouts.guest')] class extends Component
         Session::flash('status', 'verification-link-sent');
     }
 
-    /**
-     * Log the current user out of the application.
-     */
-    public function logout(Logout $logout): void
-    {
-        $logout();
-
-        $this->redirect('/', navigate: true);
-    }
 }; ?>
 
 <div>
-    <div class="mb-4 text-sm text-gray-600 dark:text-gray-400">
-        {{ __('Thanks for signing up! Before getting started, could you verify your email address by clicking on the link we just emailed to you? If you didn\'t receive the email, we will gladly send you another.') }}
+    <div class="mb-6">
+        <p class="text-xs font-semibold uppercase tracking-[.2em] text-teal-200">Confirma tu cuenta</p>
+        <h1 class="mt-2 text-2xl font-bold text-white">Revisa tu correo electrónico</h1>
+        <p class="mt-2 text-sm leading-6 text-white/65">Enviamos un enlace de verificación a la dirección de tu cuenta. Confírmala para completar el acceso.</p>
     </div>
 
-    @if (session('status') == 'verification-link-sent')
-        <div class="mb-4 font-medium text-sm text-green-600 dark:text-green-400">
-            {{ __('A new verification link has been sent to the email address you provided during registration.') }}
+    @if (session('status') === 'verification-link-sent')
+        <div class="mb-5 rounded-xl border border-emerald-300/25 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100" role="status">
+            Enviamos un nuevo enlace de verificación. Revisa tu bandeja de entrada y la carpeta de correo no deseado.
         </div>
     @endif
 
-    <div class="mt-4 flex items-center justify-between">
-        <x-primary-button wire:click="sendVerification">
-            {{ __('Resend Verification Email') }}
-        </x-primary-button>
-
-        <button wire:click="logout" type="submit" class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800">
-            {{ __('Log Out') }}
+    <div class="flex flex-col gap-3 sm:flex-row">
+        <button wire:click="sendVerification" type="button" class="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-gradient-to-r from-purple-500 to-teal-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-purple-950/25 transition hover:brightness-110">
+            Reenviar correo de verificación
         </button>
+        <form method="POST" action="{{ route('logout') }}" class="flex-1">
+            @csrf
+            <button type="submit" class="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-sm font-semibold text-white/85 transition hover:bg-white/10">Cerrar sesión</button>
+        </form>
     </div>
 </div>

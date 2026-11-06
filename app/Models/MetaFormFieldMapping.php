@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class MetaFormFieldMapping extends Model
 {
+    use \App\Models\Concerns\ScopesThroughCustomerRelation;
+
+    protected const CUSTOMER_SCOPE_RELATION = 'form';
     protected $fillable = [
         'meta_form_id',
         'meta_field_name',

@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 
 class CustomerActionHistory extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     protected $fillable = [
         'customer_id',
         'customer_name',

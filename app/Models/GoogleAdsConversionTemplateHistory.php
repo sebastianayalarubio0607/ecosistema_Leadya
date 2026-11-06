@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Schema;
 
 class GoogleAdsConversionTemplateHistory extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     protected $fillable = [
         'google_ads_conversion_template_id',
         'customer_id',

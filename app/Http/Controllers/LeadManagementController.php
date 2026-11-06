@@ -45,6 +45,7 @@ class LeadManagementController extends Controller
 
     public function updateCrmState(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless($request->user()?->hasPermission('leadsya.leads.cambiar_estado'), 403);
         $validator = Validator::make($request->all(), [
             'crm_state' => ['required', 'string', 'max:255', 'exists:crm_state,id'],
         ]);
@@ -83,6 +84,7 @@ class LeadManagementController extends Controller
 
     public function updateValue(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless($request->user()?->hasPermission('leadsya.leads.cambiar_valor'), 403);
         $validated = $request->validate([
             'value' => ['nullable', 'numeric', 'min:0'],
         ]);

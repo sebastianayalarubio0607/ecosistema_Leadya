@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 class MetaAccessToken extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     public const TYPE_USER_ACCESS_TOKEN = 'user_access_token';
     public const TYPE_APP_ACCESS_TOKEN = 'app_access_token';
     public const TYPE_SYSTEM_ACCESS_TOKEN = 'system_access_token';

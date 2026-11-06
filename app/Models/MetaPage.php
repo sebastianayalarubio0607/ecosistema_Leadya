@@ -9,6 +9,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MetaPage extends Model
 {
+    protected static function booted(): void
+    {
+        static::addGlobalScope('assigned_customers', function ($query): void {
+            $user = \Illuminate\Support\Facades\Auth::guard('web')->user();
+            if (! $user || $user->isSuperAdmin()) {
+                return;
+            }
+            $ids = \Illuminate\Support\Facades\DB::table('customer_user')->where('user_id', $user->id)->select('customer_id');
+            $query->where(fn ($builder) => $builder->whereIn('customer_id', $ids)
+                ->orWhereExists(fn ($pivot) => $pivot->selectRaw('1')->from('customer_meta_page')->whereColumn('customer_meta_page.meta_page_id', 'meta_pages.id')->whereIn('customer_meta_page.customer_id', $ids)));
+        });
+    }
+
     protected $fillable = [
         'customer_id',
         'meta_page_id',

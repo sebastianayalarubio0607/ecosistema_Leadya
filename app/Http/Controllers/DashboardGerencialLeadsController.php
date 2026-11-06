@@ -292,8 +292,11 @@ class DashboardGerencialLeadsController extends Controller
      */
     private function resolveRequestScope(Request $request): array
     {
+        $requestedCustomerId = $request->integer('customer_id') ?: null;
+        $customerId = $request->user()?->customerFilter($requestedCustomerId) ?? $requestedCustomerId;
+
         return [
-            $request->integer('customer_id') ?: null,
+            $customerId,
             $request->integer('integration_id') ?: null,
         ];
     }

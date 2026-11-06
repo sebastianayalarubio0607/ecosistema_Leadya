@@ -1,5 +1,7 @@
 @php
     $data = $dashboard;
+    $canChangeCrmState = auth()->user()?->hasPermission('leadsya.leads.cambiar_estado') ?? false;
+    $canChangeLeadValue = auth()->user()?->hasPermission('leadsya.leads.cambiar_valor') ?? false;
 @endphp
 
 <x-app-layout>
@@ -8,7 +10,9 @@
     <x-slot name="header">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <h1 class="text-xl font-semibold text-indigo-200">Gestion de leads</h1>
-            <a href="{{ route('dashboard.general-leads') }}" class="inline-flex min-h-10 items-center rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm text-white/80 hover:bg-white/15">Ver Dashboard General</a>
+            @if(auth()->user()?->hasPermission('leadsya.dashboards.ver'))
+                <a href="{{ route('dashboard.general-leads') }}" class="inline-flex min-h-10 items-center rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm text-white/80 hover:bg-white/15">Ver Dashboard General</a>
+            @endif
         </div>
     </x-slot>
 
@@ -95,7 +99,7 @@
             <section class="rounded-2xl border border-white/10 bg-zinc-950/25 p-4 backdrop-blur" data-lead-management-table>
                 <div class="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                     <h2 class="text-lg font-semibold text-white">Leads</h2>
-                    <p class="text-xs text-white/50">Los cambios de estado CRM y valor se guardan automaticamente.</p>
+                    @if($canChangeCrmState || $canChangeLeadValue)<p class="text-xs text-white/50">Los cambios de estado CRM y valor se guardan automaticamente.</p>@endif
                 </div>
 
                 <div class="overflow-x-auto rounded-xl border border-white/10">
@@ -136,6 +140,7 @@
                                     <td class="max-w-40 truncate whitespace-nowrap px-3 py-2" title="{{ $lead->phone ?: 'Sin Dato' }}">{{ $lead->phone ?: 'Sin Dato' }}</td>
                                     <td class="max-w-56 truncate whitespace-nowrap px-3 py-2" title="{{ $lead->email ?: 'Sin Dato' }}">{{ $lead->email ?: 'Sin Dato' }}</td>
                                     <td class="min-w-64 px-3 py-2">
+                                        @if($canChangeCrmState)
                                         <div class="relative" data-saving-control>
                                         <select
                                             class="w-full rounded-xl border-white/10 bg-slate-900/60 text-white"
@@ -161,6 +166,9 @@
                                         @if($stateOptions->isEmpty())
                                             <p class="mt-1 text-xs text-white/50">Sin estados con funnel y conversión o avance configurado para este cliente.</p>
                                         @endif
+                                        @else
+                                            <span>{{ $lead->crm_state_name }}</span>
+                                        @endif
                                     </td>
                                     <td class="max-w-48 truncate whitespace-nowrap px-3 py-2" data-lead-qualification title="{{ $lead->qualification_name }}">{{ $lead->qualification_name }}</td>
                                     <td class="max-w-xs truncate whitespace-nowrap px-3 py-2" title="{{ $lead->page_url ?: 'Sin Dato' }}">
@@ -171,6 +179,7 @@
                                         @endif
                                     </td>
                                     <td class="min-w-40 px-3 py-2">
+                                        @if($canChangeLeadValue)
                                         <div class="relative" data-saving-control>
                                         <input
                                             type="number"
@@ -187,6 +196,9 @@
                                                 Guardando...
                                             </div>
                                         </div>
+                                        @else
+                                            <span>{{ $lead->value }}</span>
+                                        @endif
                                     </td>
                                     <td class="max-w-44 truncate whitespace-nowrap px-3 py-2" title="{{ $lead->source_name }}">{{ $lead->source_name }}</td>
                                     <td class="max-w-44 truncate whitespace-nowrap px-3 py-2" title="{{ $lead->origin_name }}">{{ $lead->origin_name }}</td>

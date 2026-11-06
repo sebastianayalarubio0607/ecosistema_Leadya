@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class GoogleAdsConversionJob extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     protected $fillable = [
         'lead_id',
         'customer_id',

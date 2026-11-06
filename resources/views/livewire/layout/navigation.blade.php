@@ -1,19 +1,10 @@
 <?php
 
-use App\Livewire\Actions\Logout;
+use App\Services\AccessControl\PermissionCatalog;
 use Livewire\Volt\Component;
 
-new class extends Component {
-    /**
-     * Log the current user out of the application.
-     */
-    public function logout(Logout $logout): void
-    {
-        $logout();
-
-        $this->redirect('/', navigate: true);
-    }
-}; ?>
+new class extends Component {};
+?>
 
 @php
     $navItems = [
@@ -145,7 +136,32 @@ new class extends Component {
             'active' => ['currencies.*'],
             'icon' => 'currency',
         ],
+        [
+            'label' => 'Configuración · Usuarios',
+            'route' => 'configuracion.usuarios.index',
+            'active' => ['configuracion.usuarios.*'],
+            'icon' => 'users',
+        ],
+        [
+            'label' => 'Configuración · Roles',
+            'route' => 'configuracion.roles.index',
+            'active' => ['configuracion.roles.*'],
+            'icon' => 'users',
+        ],
+        [
+            'label' => 'Configuración · Permisos',
+            'route' => 'configuracion.permisos.index',
+            'active' => ['configuracion.permisos.*'],
+            'icon' => 'users',
+        ],
     ];
+
+    $catalog = app(PermissionCatalog::class);
+    $navItems = array_values(array_filter($navItems, function (array $item) use ($catalog): bool {
+        $permission = $catalog->forRouteName($item['route'], 'GET');
+
+        return $permission !== null && auth()->user()?->hasPermission($permission);
+    }));
 
     // ✅ Esta variable es la que te falta y por eso cae el error
     $isActive = function (array $patterns): bool {
@@ -160,13 +176,16 @@ new class extends Component {
     $userName = auth()->user()?->name ?? 'Usuario';
     $userEmail = auth()->user()?->email ?? '';
     $userInitial = strtoupper(mb_substr($userName, 0, 1));
+    $homeRoute = auth()->user() ? $catalog->landingRoute(auth()->user()) : null;
+    $homeRoute ??= 'dashboard';
+    $clientRole = auth()->user()?->roles()->where('slug', 'cliente')->exists() ?? false;
 @endphp
 
 <aside x-data="{ collapsed: true }" :class="collapsed ? 'w-16' : 'w-64'"
     class="shrink-0 min-h-screen sticky top-0 flex flex-col bg-slate-950/40 backdrop-blur border-r border-white/10">
     {{-- Top / Logo --}}
     <div class="h-16 flex items-center gap-2 px-3 border-b border-white/10">
-        <a href="{{ route('dashboard') }}" wire:navigate class="flex items-center gap-2">
+        <a href="{{ route($homeRoute) }}" wire:navigate class="flex items-center gap-2">
             <x-application-logo class="block w-10 fill-current text-gray-100" />
             <span x-show="!collapsed" x-cloak class="font-semibold tracking-wide">Leadsya</span>
         </a>
@@ -191,7 +210,9 @@ new class extends Component {
 
     {{-- Nav --}}
     <nav class="flex-1 px-2 py-4 space-y-1">
-        <livewire:alerts.alert-bell />
+        @if (auth()->user()?->hasPermission('leadsya.alertas.ver'))
+            <livewire:alerts.alert-bell />
+        @endif
         @foreach ($navItems as $item)
             @php $active = $isActive($item['active']); @endphp
 
@@ -431,6 +452,7 @@ new class extends Component {
     <div class="border-t border-white/10 p-2">
         <div class="flex flex-col gap-2">
             {{-- Avatar: click -> Perfil --}}
+            @if (! $clientRole)
             <a href="{{ route('profile') }}" wire:navigate
                 class="w-full flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-white/5 transition"
                 title="Perfil">
@@ -443,11 +465,14 @@ new class extends Component {
                     <div class="text-xs text-white/50 truncate">{{ $userEmail }}</div>
                 </div>
             </a>
+            @endif
 
             {{-- Botón Cerrar sesión --}}
-            <button type="button" wire:click="logout"
-                class="w-full flex items-center gap-3 rounded-xl px-3 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-100 transition"
-                title="Cerrar sesión">
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button type="submit"
+                    class="w-full flex items-center gap-3 rounded-xl px-3 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-100 transition"
+                    title="Cerrar sesión">
                 <span class="h-9 w-9 rounded-xl bg-red-600/20 flex items-center justify-center">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                         <path fill-rule="evenodd"
@@ -459,7 +484,8 @@ new class extends Component {
                 <span x-show="!collapsed" x-cloak class="text-sm font-medium">
                     Cerrar sesión
                 </span>
-            </button>
+                </button>
+            </form>
         </div>
     </div>
 </aside>

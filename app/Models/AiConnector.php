@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AiConnector extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     public const TOOL_SNAPSHOT = 'get_general_leads_snapshot';
     public const TOOL_SUMMARY = 'get_general_leads_summary';
     public const TOOL_BREAKDOWNS = 'get_general_leads_breakdowns';

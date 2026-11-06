@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Integration extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
 
     protected $casts = [
         'status' => 'boolean',

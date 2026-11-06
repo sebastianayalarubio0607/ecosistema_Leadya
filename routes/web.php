@@ -22,11 +22,11 @@ Route::view('/', 'welcome');
  
 
 Route::view('dashboard', 'dashboard')
-    ->middleware(['auth', 'verified'])
+    ->middleware(['auth', 'verified', 'app.access', 'permission'])
     ->name('dashboard');
 
 Route::view('profile', 'profile')
-    ->middleware(['auth'])
+    ->middleware(['auth', 'app.access'])
     ->name('profile');
 
 Route::get('/.well-known/oauth-protected-resource', [AiConnectorOAuthMetadataController::class, 'protectedResource'])
@@ -41,7 +41,7 @@ Route::post('/token', AiConnectorOAuthTokenController::class)
     ->withoutMiddleware([ValidateCsrfToken::class])
     ->name('ai-connectors.oauth.token');
 
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'app.access', 'permission'])->group(function () {
     Route::get('authorize', [AiConnectorOAuthAuthorizeController::class, 'show'])
         ->name('ai-connectors.oauth.authorize.public');
     Route::get('conectores-ia/oauth/authorize', [AiConnectorOAuthAuthorizeController::class, 'show'])

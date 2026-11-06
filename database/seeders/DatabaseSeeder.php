@@ -34,5 +34,7 @@ class DatabaseSeeder extends Seeder
 
         // Crear integraciones ligadas a clientes y tipos
         $integrations = Integration::factory()->googleSheetsPrueba()->create();
+
+        $this->call(AccessControlSeeder::class);
     }
 }

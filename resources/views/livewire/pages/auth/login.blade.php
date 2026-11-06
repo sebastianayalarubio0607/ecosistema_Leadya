@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Forms\LoginForm;
+use App\Services\AccessControl\PermissionCatalog;
 use Illuminate\Support\Facades\Session;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
@@ -20,54 +21,56 @@ new #[Layout('layouts.guest')] class extends Component
 
         Session::regenerate();
 
-        $this->redirectIntended(default: route('dashboard', absolute: false), navigate: true);
+        $landingRoute = app(PermissionCatalog::class)->landingRoute(auth()->user());
+        $defaultRoute = $landingRoute ? route($landingRoute, absolute: false) : route('dashboard', absolute: false);
+
+        $this->redirectIntended(default: $defaultRoute, navigate: true);
     }
 }; ?>
 
 <div>
-    <!-- Session Status -->
+    <div class="mb-6">
+        <p class="text-xs font-semibold uppercase tracking-[.2em] text-teal-200">Bienvenido de nuevo</p>
+        <h1 class="mt-2 text-2xl font-bold text-white">Inicia sesión en LeadsYa</h1>
+        <p class="mt-2 text-sm leading-6 text-white/60">Accede a tus clientes, leads y métricas desde un solo lugar.</p>
+    </div>
+
     <x-auth-session-status class="mb-4" :status="session('status')" />
 
-    <form wire:submit="login">
-        <!-- Email Address -->
+    @if ($errors->has('form.email'))
+        <div class="mb-4 rounded-xl border border-rose-300/25 bg-rose-400/10 px-4 py-3 text-sm text-rose-100" role="alert">
+            {{ $errors->first('form.email') }}
+        </div>
+    @endif
+
+    <form wire:submit="login" class="space-y-5">
         <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input wire:model="form.email" id="email" class="block mt-1 w-full" type="email" name="email" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('form.email')" class="mt-2" />
+            <label for="email" class="mb-2 block text-sm font-medium text-white/85">Correo electrónico</label>
+            <input wire:model="form.email" id="email" class="block w-full rounded-xl border border-white/15 bg-white/[.07] px-4 py-3 text-white placeholder:text-white/35 focus:border-teal-300 focus:outline-none focus:ring-2 focus:ring-teal-300/20" type="email" name="email" required autofocus autocomplete="username" placeholder="nombre@empresa.com" />
         </div>
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-
-            <x-text-input wire:model="form.password" id="password" class="block mt-1 w-full"
-                            type="password"
-                            name="password"
-                            required autocomplete="current-password" />
-
-            <x-input-error :messages="$errors->get('form.password')" class="mt-2" />
+        <div>
+            <div class="mb-2 flex items-center justify-between gap-3">
+                <label for="password" class="text-sm font-medium text-white/85">Contraseña</label>
+                @if (Route::has('password.request'))
+                    <a class="text-xs font-medium text-teal-200 underline-offset-4 hover:text-teal-100 hover:underline" href="{{ route('password.request') }}" wire:navigate>¿Olvidaste tu contraseña?</a>
+                @endif
+            </div>
+            <input wire:model="form.password" id="password" class="block w-full rounded-xl border border-white/15 bg-white/[.07] px-4 py-3 text-white focus:border-teal-300 focus:outline-none focus:ring-2 focus:ring-teal-300/20" type="password" name="password" required autocomplete="current-password" />
+            <x-input-error :messages="$errors->get('form.password')" class="mt-2 text-rose-200" />
         </div>
 
-        <!-- Remember Me -->
-        <div class="mt-4">
-            <x-toggle-switch
-                wire:model="form.remember"
-                id="remember"
-                name="remember"
-                :label="__('Remember me')"
-            />
-        </div>
+        <label class="flex items-center gap-3 text-sm text-white/65">
+            <input wire:model="form.remember" id="remember" name="remember" type="checkbox" class="rounded border-white/25 bg-white/10 text-teal-400 focus:ring-teal-300" />
+            Mantener sesión iniciada
+        </label>
 
-        <div class="flex items-center justify-end mt-4">
-            @if (Route::has('password.request'))
-                <a class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800" href="{{ route('password.request') }}" wire:navigate>
-                    {{ __('Forgot your password?') }}
-                </a>
-            @endif
-
-            <x-primary-button class="ms-3">
-                {{ __('Log in') }}
-            </x-primary-button>
+        <div class="space-y-4 pt-1">
+            <button type="submit" class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-gradient-to-r from-purple-500 to-teal-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-purple-950/25 transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-teal-200 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:cursor-wait disabled:opacity-60" wire:loading.attr="disabled" wire:target="login">
+                <span wire:loading.remove wire:target="login">Iniciar sesión</span>
+                <span wire:loading wire:target="login">Ingresando…</span>
+            </button>
+            <p class="text-center text-xs leading-5 text-white/45">Si tu cuenta está bloqueada, restablece la contraseña para volver a ingresar.</p>
         </div>
     </form>
 </div>

@@ -32,8 +32,11 @@ class GeneralLeadsFilters
             [$from, $to] = [$to->copy()->startOfMinute(), $from->copy()->endOfMinute()];
         }
 
+        $requestedCustomerId = $request->integer('customer_id') ?: null;
+        $customerId = $request->user()?->customerFilter($requestedCustomerId) ?? $requestedCustomerId;
+
         return new self(
-            customerId: $request->integer('customer_id') ?: null,
+            customerId: $customerId,
             integrationId: $request->integer('integration_id') ?: null,
             from: $from,
             to: $to,

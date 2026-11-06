@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Lead extends Model
 {
+    use \App\Models\Concerns\ScopesToAssignedCustomers;
     use HasFactory;
 
     protected $fillable = [
