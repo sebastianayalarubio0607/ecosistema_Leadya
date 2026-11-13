@@ -6,6 +6,7 @@ use App\Http\Controllers\AiConnectors\AiConnectorOAuthAuthorizeController;
 use App\Http\Controllers\AiConnectors\AiConnectorOAuthMetadataController;
 use App\Http\Controllers\AiConnectors\AiConnectorOAuthTokenController;
 use App\Http\Controllers\GeoController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LanguageController;
 use App\Http\Controllers\OriginController;
 use App\Http\Controllers\PlatformController;
@@ -15,10 +16,11 @@ use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\UrlGeneratorController;
 
-Route::get('/generate-url', [UrlGeneratorController::class, 'showForm']);
-Route::post('/generate-url', [UrlGeneratorController::class, 'generateUrl'])->name('generate-url');
+Route::view('/', 'welcome')->name('home');
 
-Route::view('/', 'welcome');
+Route::get('/inicio', [HomeController::class, 'index'])
+    ->middleware('auth')
+    ->name('inicio');
  
 
 Route::view('dashboard', 'dashboard')
@@ -42,6 +44,11 @@ Route::post('/token', AiConnectorOAuthTokenController::class)
     ->name('ai-connectors.oauth.token');
 
 Route::middleware(['auth', 'app.access', 'permission'])->group(function () {
+    Route::get('/generate-url', [UrlGeneratorController::class, 'showForm'])
+        ->name('generate-url.index');
+    Route::post('/generate-url', [UrlGeneratorController::class, 'generateUrl'])
+        ->name('generate-url.generate');
+
     Route::get('authorize', [AiConnectorOAuthAuthorizeController::class, 'show'])
         ->name('ai-connectors.oauth.authorize.public');
     Route::get('conectores-ia/oauth/authorize', [AiConnectorOAuthAuthorizeController::class, 'show'])

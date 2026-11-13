@@ -5,11 +5,15 @@ namespace App\Http\Controllers;
 use App\Jobs\EnsureGoogleAdsConversionTemplatesJob;
 use App\Models\Customer;
 use App\Models\Currency;
+use App\Models\GoogleAnalyticsProperty;
+use App\Models\GoogleTagManagerContainer;
 use App\Models\MetaAdAccount;
 use App\Models\MetaPage;
 use App\Models\MetaWhatsapp;
+use App\Services\AccessControl\PermissionCatalog;
 use App\Support\MetaAdAccountId;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -72,6 +76,8 @@ class CustomerController extends Controller
 
     public function create()
     {
+        $canManageGoogleAssets = $this->canManageGoogleAssetAssignments();
+
         return view('customers.create', [
             'currencies' => $this->currencyOptions(),
             'defaultCurrencyId' => $this->defaultCurrencyId(),
@@ -82,6 +88,11 @@ class CustomerController extends Controller
             'defaultMetaAdAccountIds' => old('default_meta_ad_account_ids', []),
             'metaWhatsapps' => MetaWhatsapp::query()->orderBy('waba_id')->get(['id', 'waba_id', 'phone_number_id', 'wa_id', 'is_subscribed_to_meta_app']),
             'selectedMetaWhatsappIds' => old('meta_whatsapp_ids', []),
+            'canManageGoogleAssets' => $canManageGoogleAssets,
+            'googleAnalyticsProperties' => $canManageGoogleAssets ? GoogleAnalyticsProperty::withoutGlobalScopes()->with('customers:id,name')->orderBy('display_name')->get() : collect(),
+            'selectedGoogleAnalyticsPropertyIds' => old('google_analytics_property_ids', []),
+            'googleTagManagerContainers' => $canManageGoogleAssets ? GoogleTagManagerContainer::withoutGlobalScopes()->with('customers:id,name')->orderBy('display_name')->get() : collect(),
+            'selectedGoogleTagManagerContainerIds' => old('google_tag_manager_container_ids', []),
         ]);
     }
 
@@ -111,6 +122,10 @@ class CustomerController extends Controller
             'default_meta_ad_account_ids.*' => ['integer', 'exists:meta_ad_accounts,id'],
             'meta_whatsapp_ids' => ['sometimes', 'array'],
             'meta_whatsapp_ids.*' => ['integer', 'exists:meta_whatsapps,id'],
+            'google_analytics_property_ids' => ['sometimes', 'array'],
+            'google_analytics_property_ids.*' => ['integer', 'distinct', 'exists:google_analytics_properties,id'],
+            'google_tag_manager_container_ids' => ['sometimes', 'array'],
+            'google_tag_manager_container_ids.*' => ['integer', 'distinct', 'exists:google_tag_manager_containers,id'],
             'new_meta_ad_account' => ['sometimes', 'array'],
             'new_meta_ad_account.meta_account_id' => ['nullable', 'required_with:new_meta_ad_account.name', 'string', 'max:64'],
             'new_meta_ad_account.name' => ['nullable', 'string', 'max:255'],
@@ -127,6 +142,8 @@ class CustomerController extends Controller
         $metaAdAccountIds = $data['meta_ad_account_ids'] ?? [];
         $defaultMetaAdAccountIds = $data['default_meta_ad_account_ids'] ?? [];
         $metaWhatsappIds = $data['meta_whatsapp_ids'] ?? [];
+        $googleAnalyticsPropertyIds = $data['google_analytics_property_ids'] ?? [];
+        $googleTagManagerContainerIds = $data['google_tag_manager_container_ids'] ?? [];
         $newMetaAdAccount = $this->extractNewMetaAdAccountData($data['new_meta_ad_account'] ?? []);
         $newMetaWhatsapp = $this->extractNewMetaWhatsappData($data['new_meta_whatsapp'] ?? []);
         $this->validateCustomerMetaAdAccountDefaults(null, $metaAdAccountIds, $defaultMetaAdAccountIds);
@@ -134,6 +151,8 @@ class CustomerController extends Controller
         unset($data['meta_ad_account_ids']);
         unset($data['default_meta_ad_account_ids']);
         unset($data['meta_whatsapp_ids']);
+        unset($data['google_analytics_property_ids']);
+        unset($data['google_tag_manager_container_ids']);
         unset($data['new_meta_ad_account']);
         unset($data['new_meta_whatsapp']);
         $data['Meta_dataset'] = $request->boolean('Meta_dataset');
@@ -146,9 +165,10 @@ class CustomerController extends Controller
 
         // ✅ 2) Token hasheado (es el que queda en BD)
         $data['token'] = hash('sha256', $plainToken);
+        $canManageGoogleAssets = $this->canManageGoogleAssetAssignments();
 
         // ✅ 3) Crear customer
-        $customer = DB::transaction(function () use ($data, $metaPageIds, $metaAdAccountIds, $defaultMetaAdAccountIds, $metaWhatsappIds, $newMetaAdAccount, $newMetaWhatsapp) {
+        $customer = DB::transaction(function () use ($data, $metaPageIds, $metaAdAccountIds, $defaultMetaAdAccountIds, $metaWhatsappIds, $googleAnalyticsPropertyIds, $googleTagManagerContainerIds, $canManageGoogleAssets, $newMetaAdAccount, $newMetaWhatsapp) {
             $customer = Customer::create($data);
 
             $this->syncCustomerMetaPages($customer, $metaPageIds);
@@ -156,6 +176,10 @@ class CustomerController extends Controller
             $this->syncCustomerMetaAdAccounts($customer, $metaAdAccountIds, $defaultMetaAdAccountIds);
             $this->createCustomerMetaAdAccount($customer, $newMetaAdAccount);
             $this->syncCustomerMetaWhatsapps($customer, $metaWhatsappIds);
+            if ($canManageGoogleAssets) {
+                $customer->googleAnalyticsProperties()->sync($googleAnalyticsPropertyIds);
+                $customer->googleTagManagerContainers()->sync($googleTagManagerContainerIds);
+            }
             $this->createCustomerMetaWhatsapp($customer, $newMetaWhatsapp);
 
             return $customer;
@@ -187,6 +211,8 @@ class CustomerController extends Controller
 
     public function edit(Customer $customer)
     {
+        $canManageGoogleAssets = $this->canManageGoogleAssetAssignments();
+
         $customer->load([
             'metaPages:id,customer_id,name,meta_page_id,is_leadgen_subscribed',
             'metaAdAccounts' => fn ($query) => $query
@@ -221,6 +247,11 @@ class CustomerController extends Controller
                 ->all()),
             'metaWhatsapps' => MetaWhatsapp::query()->orderBy('waba_id')->get(['id', 'waba_id', 'phone_number_id', 'wa_id', 'is_subscribed_to_meta_app']),
             'selectedMetaWhatsappIds' => old('meta_whatsapp_ids', $customer->metaWhatsapps->pluck('id')->all()),
+            'canManageGoogleAssets' => $canManageGoogleAssets,
+            'googleAnalyticsProperties' => $canManageGoogleAssets ? GoogleAnalyticsProperty::withoutGlobalScopes()->with('customers:id,name')->orderBy('display_name')->get() : collect(),
+            'selectedGoogleAnalyticsPropertyIds' => old('google_analytics_property_ids', $customer->googleAnalyticsProperties()->pluck('google_analytics_properties.id')->all()),
+            'googleTagManagerContainers' => $canManageGoogleAssets ? GoogleTagManagerContainer::withoutGlobalScopes()->with('customers:id,name')->orderBy('display_name')->get() : collect(),
+            'selectedGoogleTagManagerContainerIds' => old('google_tag_manager_container_ids', $customer->googleTagManagerContainers()->pluck('google_tag_manager_containers.id')->all()),
         ]);
     }
 
@@ -251,6 +282,10 @@ class CustomerController extends Controller
             'default_meta_ad_account_ids.*' => ['integer', 'exists:meta_ad_accounts,id'],
             'meta_whatsapp_ids' => ['sometimes', 'array'],
             'meta_whatsapp_ids.*' => ['integer', 'exists:meta_whatsapps,id'],
+            'google_analytics_property_ids' => ['sometimes', 'array'],
+            'google_analytics_property_ids.*' => ['integer', 'distinct', 'exists:google_analytics_properties,id'],
+            'google_tag_manager_container_ids' => ['sometimes', 'array'],
+            'google_tag_manager_container_ids.*' => ['integer', 'distinct', 'exists:google_tag_manager_containers,id'],
             'new_meta_ad_account' => ['sometimes', 'array'],
             'new_meta_ad_account.meta_account_id' => ['nullable', 'required_with:new_meta_ad_account.name', 'string', 'max:64'],
             'new_meta_ad_account.name' => ['nullable', 'string', 'max:255'],
@@ -267,6 +302,8 @@ class CustomerController extends Controller
         $metaAdAccountIds = $data['meta_ad_account_ids'] ?? [];
         $defaultMetaAdAccountIds = $data['default_meta_ad_account_ids'] ?? [];
         $metaWhatsappIds = $data['meta_whatsapp_ids'] ?? [];
+        $googleAnalyticsPropertyIds = $data['google_analytics_property_ids'] ?? [];
+        $googleTagManagerContainerIds = $data['google_tag_manager_container_ids'] ?? [];
         $newMetaAdAccount = $this->extractNewMetaAdAccountData($data['new_meta_ad_account'] ?? []);
         $newMetaWhatsapp = $this->extractNewMetaWhatsappData($data['new_meta_whatsapp'] ?? []);
         $this->validateCustomerMetaAdAccountDefaults($customer->id, $metaAdAccountIds, $defaultMetaAdAccountIds);
@@ -274,6 +311,8 @@ class CustomerController extends Controller
         unset($data['meta_ad_account_ids']);
         unset($data['default_meta_ad_account_ids']);
         unset($data['meta_whatsapp_ids']);
+        unset($data['google_analytics_property_ids']);
+        unset($data['google_tag_manager_container_ids']);
         unset($data['new_meta_ad_account']);
         unset($data['new_meta_whatsapp']);
         $data['Meta_dataset'] = $request->boolean('Meta_dataset');
@@ -282,6 +321,7 @@ class CustomerController extends Controller
         $data['status'] = (int) $data['status'];
         $regenerateToken = $request->boolean('regenerate_token');
         unset($data['regenerate_token']);
+        $canManageGoogleAssets = $this->canManageGoogleAssetAssignments();
 
         if ($regenerateToken) {
             $plainToken = Str::random(64);
@@ -289,11 +329,15 @@ class CustomerController extends Controller
 
 
             // Redirige a show y muestra la modal con el nuevo token
-            DB::transaction(function () use ($customer, $data, $metaPageIds, $metaAdAccountIds, $defaultMetaAdAccountIds, $metaWhatsappIds, $newMetaAdAccount, $newMetaWhatsapp) {
+            DB::transaction(function () use ($customer, $data, $metaPageIds, $metaAdAccountIds, $defaultMetaAdAccountIds, $metaWhatsappIds, $googleAnalyticsPropertyIds, $googleTagManagerContainerIds, $canManageGoogleAssets, $newMetaAdAccount, $newMetaWhatsapp) {
                 $customer->update($data);
                 $this->syncCustomerMetaPages($customer, $metaPageIds);
                 $this->syncCustomerMetaAdAccounts($customer, $metaAdAccountIds, $defaultMetaAdAccountIds);
                 $this->syncCustomerMetaWhatsapps($customer, $metaWhatsappIds);
+                if ($canManageGoogleAssets) {
+                    $customer->googleAnalyticsProperties()->sync($googleAnalyticsPropertyIds);
+                    $customer->googleTagManagerContainers()->sync($googleTagManagerContainerIds);
+                }
                 $this->createCustomerMetaAdAccount($customer, $newMetaAdAccount);
                 $this->createCustomerMetaWhatsapp($customer, $newMetaWhatsapp);
             });
@@ -306,11 +350,15 @@ class CustomerController extends Controller
                 ->with('success', 'Token regenerado. Copia el token ahora.'.$this->googleAdsQueueMessage($customer));
         }
 
-        DB::transaction(function () use ($customer, $data, $metaPageIds, $metaAdAccountIds, $defaultMetaAdAccountIds, $metaWhatsappIds, $newMetaAdAccount, $newMetaWhatsapp) {
+        DB::transaction(function () use ($customer, $data, $metaPageIds, $metaAdAccountIds, $defaultMetaAdAccountIds, $metaWhatsappIds, $googleAnalyticsPropertyIds, $googleTagManagerContainerIds, $canManageGoogleAssets, $newMetaAdAccount, $newMetaWhatsapp) {
             $customer->update($data);
             $this->syncCustomerMetaPages($customer, $metaPageIds);
             $this->syncCustomerMetaAdAccounts($customer, $metaAdAccountIds, $defaultMetaAdAccountIds);
             $this->syncCustomerMetaWhatsapps($customer, $metaWhatsappIds);
+            if ($canManageGoogleAssets) {
+                $customer->googleAnalyticsProperties()->sync($googleAnalyticsPropertyIds);
+                $customer->googleTagManagerContainers()->sync($googleTagManagerContainerIds);
+            }
             $this->createCustomerMetaAdAccount($customer, $newMetaAdAccount);
             $this->createCustomerMetaWhatsapp($customer, $newMetaWhatsapp);
         });
@@ -328,6 +376,14 @@ class CustomerController extends Controller
         return redirect()
             ->route('customers.index')
             ->with('success', 'Customer eliminado correctamente.');
+    }
+
+    private function canManageGoogleAssetAssignments(): bool
+    {
+        $user = Auth::user();
+
+        return (bool) ($user?->isSuperAdmin()
+            || $user?->hasPermission(PermissionCatalog::PREFIX.'.google_ads_analytics_assets.actualizar'));
     }
 
     private function syncCustomerMetaPages(Customer $customer, array $metaPageIds): void

@@ -3,6 +3,8 @@
 use App\Http\Controllers\Auth\VerifyEmailController;
 use App\Livewire\Actions\Logout;
 use App\Livewire\Admin\AccessControlManager;
+use App\Livewire\Admin\ConfigurationHome;
+use App\Livewire\Admin\UserProfile;
 use App\Http\Controllers\CrmState\CrmStateWebController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\CustomerController;
@@ -14,6 +16,7 @@ use App\Http\Controllers\Integration\FreshworksOpportunitySyncController;
 use App\Http\Controllers\Integration\MondayBoardController;
 use App\Http\Controllers\IntegrationtypeWebController;
 use App\Http\Controllers\LeadManagementController;
+use App\Http\Controllers\LeadModuleController;
 use App\Http\Controllers\GoogleAds\GoogleAdsAdController;
 use App\Http\Controllers\GoogleAds\GoogleAdsAdGroupController;
 use App\Http\Controllers\GoogleAds\GoogleAdsCampaignController as GoogleAdsMetricsCampaignController;
@@ -21,6 +24,14 @@ use App\Http\Controllers\GoogleAds\GoogleAdsConversionController;
 use App\Http\Controllers\GoogleAds\GoogleAdsConversionTemplateController;
 use App\Http\Controllers\GoogleAds\GoogleAdsCredentialController;
 use App\Http\Controllers\GoogleAds\GoogleAdsSyncController;
+use App\Livewire\GoogleAds\GoogleAnalyticsAssets;
+use App\Livewire\Reports\TrafficPageReport;
+use App\Livewire\Reports\BudgetInvestmentReport;
+use App\Livewire\Reports\GoogleAdsPerformanceReport;
+use App\Livewire\Reports\MetaAdsPerformanceReport;
+use App\Livewire\Reports\MonthlyAdsReport;
+use App\Livewire\Budgets\MonthlyBudgets;
+use App\Livewire\Budgets\BudgetOverview;
 use App\Http\Controllers\Meta\MetaAccessTokenController;
 use App\Http\Controllers\Meta\MetaAdAccountSubscriptionJobController;
 use App\Http\Controllers\Meta\MetaAdAccountController;
@@ -58,6 +69,17 @@ Route::post('logout', function (Logout $logout) {
 
 Route::middleware(['auth', 'app.access', 'permission'])->group(function () {
 
+    Route::get('reportes', TrafficPageReport::class)->name('reportes.index');
+    Route::get('reportes/inversion/general', BudgetInvestmentReport::class)->defaults('type', 'general')->name('reportes.inversion.general');
+    Route::get('reportes/inversion/cliente', BudgetInvestmentReport::class)->defaults('type', 'cliente')->name('reportes.inversion.cliente');
+    Route::get('reportes/google-ads', GoogleAdsPerformanceReport::class)->name('reportes.google-ads');
+    Route::get('reportes/meta-ads', MetaAdsPerformanceReport::class)->name('reportes.meta-ads');
+    Route::get('reportes/meta-ads-mensual', MonthlyAdsReport::class)->defaults('platform', 'meta')->name('reportes.meta-ads-mensual');
+    Route::get('reportes/google-ads-mensual', MonthlyAdsReport::class)->defaults('platform', 'google')->name('reportes.google-ads-mensual');
+    Route::get('presupuestos', MonthlyBudgets::class)->name('presupuestos.index');
+    Route::get('presupuestos/resumen', BudgetOverview::class)->name('presupuestos.resumen');
+    Route::get('presupuestos/clientes/{customerId}', BudgetOverview::class)->whereNumber('customerId')->name('presupuestos.cliente');
+
         /**
          *  Resource routes for managing qualifications, CRM states, and funnels. These routes are defined using the Route::resource method, which automatically creates standard CRUD routes for each resource. The controllers specified for each resource will handle the corresponding requests for creating, reading, updating, and deleting records related to qualifications, CRM states, and funnels.
          */
@@ -78,6 +100,14 @@ Route::middleware(['auth', 'app.access', 'permission'])->group(function () {
     Route::get('/dashboard/general-leads', GeneralLeadsDashboardController::class)->name('dashboard.general-leads');
     Route::get('/dashboard/general-leads/list', [GeneralLeadsDashboardController::class, 'list'])->name('dashboard.general-leads.list');
     Route::get('/dashboard/general-leads/list/export', [GeneralLeadsDashboardController::class, 'exportList'])->name('dashboard.general-leads.list.export');
+    Route::get('/leads', [LeadModuleController::class, 'index'])->name('leads-module.index');
+    Route::get('/leads/periodo', [LeadModuleController::class, 'period'])->name('leads-module.period');
+    Route::get('/leads/procesar-lote', [LeadModuleController::class, 'batchIndex'])->name('leads-module.batch.index');
+    Route::get('/leads/procesar-lote/estado/{batchId}', [LeadModuleController::class, 'batchStatus'])->name('leads-module.batch.status');
+    Route::post('/leads/procesar-lote', [LeadModuleController::class, 'batchReprocess'])->name('leads-module.batch.process');
+    Route::post('/leads/integrations/{leadIntegration}/reprocess', [LeadModuleController::class, 'reprocess'])
+        ->whereNumber('leadIntegration')
+        ->name('leads-module.reprocess-integration');
 
 
     Volt::route('verify-email', 'pages.auth.verify-email')->name('verification.notice');
@@ -88,7 +118,10 @@ Route::middleware(['auth', 'app.access', 'permission'])->group(function () {
 
     Volt::route('confirm-password', 'pages.auth.confirm-password')->name('password.confirm');
 
+    Route::get('configuracion', ConfigurationHome::class)->name('configuracion.index');
     Route::get('configuracion/usuarios', AccessControlManager::class)->defaults('section', 'usuarios')->name('configuracion.usuarios.index');
+    Route::get('configuracion/usuarios/permisos-masivos', AccessControlManager::class)->defaults('section', 'asignacion')->name('configuracion.usuarios.asignacion');
+    Route::get('configuracion/usuarios/{user}/perfil', UserProfile::class)->name('configuracion.usuarios.profile');
     Route::get('configuracion/roles', AccessControlManager::class)->defaults('section', 'roles')->name('configuracion.roles.index');
     Route::get('configuracion/permisos', AccessControlManager::class)->defaults('section', 'permisos')->name('configuracion.permisos.index');
     Route::resource('customers', CustomerController::class);
@@ -116,6 +149,8 @@ Route::middleware(['auth', 'app.access', 'permission'])->group(function () {
 
         Route::resource('credentials', GoogleAdsCredentialController::class)
             ->parameters(['credentials' => 'credential']);
+
+        Route::get('analytics-assets', GoogleAnalyticsAssets::class)->name('analytics-assets.index');
 
         Route::post('credentials/{credential}/reveal-secret', [GoogleAdsCredentialController::class, 'revealSecret'])
             ->name('credentials.reveal-secret')

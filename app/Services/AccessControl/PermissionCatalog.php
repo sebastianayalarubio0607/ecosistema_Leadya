@@ -29,10 +29,13 @@ class PermissionCatalog
     {
         $destinations = [
             'dashboard' => 'leadsya.dashboards.ver',
+            'leads-module.index' => 'leadsya.leads_module.ver',
             'lead-management.index' => 'leadsya.leads.ver',
             'customers.index' => 'leadsya.clientes.ver',
             'meta.index' => 'leadsya.meta.ver',
             'google-ads.index' => 'leadsya.google_ads.ver',
+            'reportes.index' => 'leadsya.reportes.ver',
+            'presupuestos.index' => 'leadsya.presupuestos.ver',
             'integrations.index' => 'leadsya.integraciones.ver',
             'ai-connectors.index' => 'leadsya.conectores_ia.ver',
             'crmstates.index' => 'leadsya.estados_crm.ver',
@@ -64,18 +67,27 @@ class PermissionCatalog
         if (! $routeName) {
             return null;
         }
+        if (str_starts_with($routeName, 'reportes.inversion.cliente')) {
+            return self::PREFIX.'.reportes_inversion_cliente.'.(str_contains($routeName, 'pdf') ? 'descargar_pdf' : 'ver');
+        }
+        if (str_starts_with($routeName, 'reportes.inversion.general')) {
+            return self::PREFIX.'.reportes_inversion_general.'.(str_contains($routeName, 'pdf') ? 'descargar_pdf' : 'ver');
+        }
 
         $parts = explode('.', $routeName);
         $root = array_shift($parts);
         $map = [
-            'dashboard' => 'dashboards', 'lead-management' => 'leads',
+            'dashboard' => 'dashboards', 'lead-management' => 'leads', 'leads-module' => 'leads_module',
             'customers' => 'clientes', 'integrations' => 'integraciones',
             'ai-connectors' => 'conectores_ia', 'crmstates' => 'estados_crm',
             'integrationtypes' => 'tipos_integracion', 'qualifications' => 'calificaciones',
             'sources' => 'fuentes', 'origins' => 'origenes', 'platforms' => 'plataformas',
             'geos' => 'geografias', 'languages' => 'idiomas', 'site-links' => 'enlaces_sitio',
             'campaign_objectives' => 'objetivos_campana', 'currencies' => 'divisas',
-            'google-ads' => 'google_ads', 'meta' => 'meta', 'funnels' => 'funnels',
+            'generate-url' => 'generador_url',
+            'google-ads' => 'google_ads', 'google-analytics' => 'reportes_trafico_pagina', 'meta' => 'meta', 'funnels' => 'funnels',
+            'reportes' => 'reportes',
+            'presupuestos' => 'presupuestos',
             'pipelines' => 'pipelines', 'alerts' => 'alertas', 'metric-monitors' => 'monitores_metricas',
             'configuracion' => 'usuarios',
         ];
@@ -109,6 +121,8 @@ class PermissionCatalog
         $tail = $parts;
         $last = (string) end($tail);
         $action = match (true) {
+            str_starts_with($routeName, 'leads-module.batch.process') => 'procesar_lote',
+            str_contains($routeName, 'reprocess-integration') => 'reprocesar_integracion',
             str_contains($routeName, 'export') => 'exportar',
             str_contains($routeName, 'crm-state') => 'cambiar_estado',
             str_contains($routeName, 'value') => 'cambiar_valor',

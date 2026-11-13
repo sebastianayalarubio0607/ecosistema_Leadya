@@ -8,6 +8,17 @@ class GoogleAdsCredentialRequest extends FormRequest
 {
     protected ?int $credentialId = null;
 
+    protected function prepareForValidation(): void
+    {
+        $refreshToken = $this->input('refresh_token');
+
+        if (is_string($refreshToken)) {
+            $this->merge([
+                'refresh_token' => preg_replace('/\\s+/', '', trim($refreshToken)),
+            ]);
+        }
+    }
+
     public function authorize(): bool
     {
         return true;

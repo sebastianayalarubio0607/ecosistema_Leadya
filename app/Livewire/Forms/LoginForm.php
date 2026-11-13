@@ -3,6 +3,7 @@
 namespace App\Livewire\Forms;
 
 use App\Models\User;
+use App\Services\RecaptchaVerifier;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -28,9 +29,16 @@ class LoginForm extends Form
      *
      * @throws \Illuminate\Validation\ValidationException
      */
-    public function authenticate(): void
+    public function authenticate(string $recaptchaToken): void
     {
         $this->ensureIsNotRateLimited();
+
+        if (! app(RecaptchaVerifier::class)->verify($recaptchaToken, request()->ip())) {
+            throw ValidationException::withMessages([
+                'recaptcha' => 'No se pudo verificar que el inicio de sesión sea legítimo. Inténtalo de nuevo.',
+            ]);
+        }
+
         $user = User::query()->where('email', $this->email)->first();
 
         if ($user && $user->estado_logueo !== 'activo') {

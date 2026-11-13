@@ -17,6 +17,9 @@ class GoogleAdsCredential extends Model
         'customer_id',
         'mcc_id',
         'access_token_expires_at',
+        'google_analytics_access_token',
+        'google_analytics_access_token_expires_at',
+        'google_analytics_last_synced_at',
         'is_active',
     ];
 
@@ -26,6 +29,9 @@ class GoogleAdsCredential extends Model
         'client_secret' => 'encrypted',
         'refresh_token' => 'encrypted',
         'access_token' => 'encrypted',
+        'google_analytics_access_token' => 'encrypted',
+        'google_analytics_access_token_expires_at' => 'datetime',
+        'google_analytics_last_synced_at' => 'datetime',
         'customer_id' => 'encrypted',
         'mcc_id' => 'encrypted',
         'access_token_expires_at' => 'datetime',

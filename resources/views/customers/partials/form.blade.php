@@ -18,6 +18,8 @@
     $selectedMetaAdAccountIds = old('meta_ad_account_ids', $selectedMetaAdAccountIds ?? []);
     $defaultMetaAdAccountIds = old('default_meta_ad_account_ids', $defaultMetaAdAccountIds ?? []);
     $selectedMetaWhatsappIds = old('meta_whatsapp_ids', $selectedMetaWhatsappIds ?? []);
+    $selectedGoogleAnalyticsPropertyIds = array_map('intval', old('google_analytics_property_ids', $selectedGoogleAnalyticsPropertyIds ?? []));
+    $selectedGoogleTagManagerContainerIds = array_map('intval', old('google_tag_manager_container_ids', $selectedGoogleTagManagerContainerIds ?? []));
 @endphp
 
 <div class="space-y-4 text-white/80">
@@ -160,6 +162,62 @@
         <livewire:google-ads-customer-account-select :selected-account-id="$idGads" />
         @error('id_Gads') <p class="mt-1 text-sm text-rose-300">{{ $message }}</p> @enderror
     </div>
+
+    @if($canManageGoogleAssets ?? false)
+    <section class="rounded-2xl border border-white/10 bg-white/5 p-4 space-y-4">
+        <div>
+            <h3 class="text-base font-semibold text-white">Propiedades de Google Analytics 4</h3>
+            <p class="mt-1 text-sm text-white/60">Selecciona las propiedades asociadas a este cliente. Una propiedad puede compartirse con varios clientes y cada cliente puede tener varias propiedades.</p>
+        </div>
+        <div class="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-white/10 bg-slate-900/30 p-3">
+            @forelse(($googleAnalyticsProperties ?? collect()) as $property)
+                <label class="flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-white/5">
+                    <input type="checkbox" name="google_analytics_property_ids[]" value="{{ $property->id }}"
+                           @checked(in_array((int) $property->id, $selectedGoogleAnalyticsPropertyIds, true))
+                           class="mt-1 rounded border-white/20 bg-slate-900/60 text-indigo-400 focus:ring-indigo-400" />
+                    <span class="min-w-0 flex-1">
+                        <span class="block font-medium text-white">{{ $property->display_name }}</span>
+                        <span class="block font-mono text-xs text-white/50">GA4 ID: {{ $property->google_property_id }}</span>
+                        @if($property->customers->isNotEmpty())
+                            <span class="mt-1 block text-xs text-teal-100/70">También asociada con: {{ $property->customers->pluck('name')->implode(', ') }}</span>
+                        @endif
+                    </span>
+                </label>
+            @empty
+                <p class="text-sm text-white/50">No hay propiedades GA4 sincronizadas todavía. Sincronízalas desde Google Ads → Google Analytics y Tag Manager.</p>
+            @endforelse
+        </div>
+        @error('google_analytics_property_ids') <p class="text-sm text-rose-300">{{ $message }}</p> @enderror
+        @error('google_analytics_property_ids.*') <p class="text-sm text-rose-300">{{ $message }}</p> @enderror
+    </section>
+
+    <section class="rounded-2xl border border-white/10 bg-white/5 p-4 space-y-4">
+        <div>
+            <h3 class="text-base font-semibold text-white">Contenedores de Google Tag Manager</h3>
+            <p class="mt-1 text-sm text-white/60">Selecciona los contenedores asociados a este cliente. Un contenedor puede compartirse con varios clientes y cada cliente puede tener varios contenedores.</p>
+        </div>
+        <div class="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-white/10 bg-slate-900/30 p-3">
+            @forelse(($googleTagManagerContainers ?? collect()) as $container)
+                <label class="flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-white/5">
+                    <input type="checkbox" name="google_tag_manager_container_ids[]" value="{{ $container->id }}"
+                           @checked(in_array((int) $container->id, $selectedGoogleTagManagerContainerIds, true))
+                           class="mt-1 rounded border-white/20 bg-slate-900/60 text-indigo-400 focus:ring-indigo-400" />
+                    <span class="min-w-0 flex-1">
+                        <span class="block font-medium text-white">{{ $container->display_name }}</span>
+                        <span class="block font-mono text-xs text-white/50">GTM ID: {{ $container->public_container_id ?: $container->google_container_id }}</span>
+                        @if($container->customers->isNotEmpty())
+                            <span class="mt-1 block text-xs text-teal-100/70">También asociado con: {{ $container->customers->pluck('name')->implode(', ') }}</span>
+                        @endif
+                    </span>
+                </label>
+            @empty
+                <p class="text-sm text-white/50">No hay contenedores GTM sincronizados todavía. Sincronízalos desde Google Ads → Google Analytics y Tag Manager.</p>
+            @endforelse
+        </div>
+        @error('google_tag_manager_container_ids') <p class="text-sm text-rose-300">{{ $message }}</p> @enderror
+        @error('google_tag_manager_container_ids.*') <p class="text-sm text-rose-300">{{ $message }}</p> @enderror
+    </section>
+    @endif
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>

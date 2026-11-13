@@ -13,6 +13,9 @@
 
         <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @if (request()->routeIs('login') && config('services.recaptcha.site_key'))
+            <script src="https://www.google.com/recaptcha/api.js?render={{ urlencode(config('services.recaptcha.site_key')) }}" defer></script>
+        @endif
     </head>
     <body class="min-h-screen font-sans antialiased text-white selection:bg-teal-400 selection:text-slate-950">
         <main class="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-[#111827] px-4 py-10 sm:px-6">

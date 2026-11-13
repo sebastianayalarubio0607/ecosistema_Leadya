@@ -93,6 +93,23 @@ class IntegrationService
         return $prueba;
     }
 
+    /** Reprocess the existing delivery row without creating another lead_integrations record. */
+    public function processExistingLeadIntegration(int $leadIntegrationId): void
+    {
+        $leadIntegration = LeadIntegration::query()
+            ->with(['lead', 'integration.integrationtype'])
+            ->find($leadIntegrationId);
+
+        if (! $leadIntegration
+            || $leadIntegration->status !== 'pending'
+            || ! $leadIntegration->lead
+            || ! $leadIntegration->integration) {
+            return;
+        }
+
+        $this->sendToIntegration($leadIntegration->lead, $leadIntegration->integration, $leadIntegration);
+    }
+
     protected function sendToIntegration(Lead $lead, Integration $integration, LeadIntegration $leadIntegration)
     {
         try {
@@ -158,7 +175,7 @@ class IntegrationService
             }
 
             $this->handleIntegrationResponse($response, $leadIntegration);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $this->handleIntegrationError($e, $leadIntegration, $lead, $integration);
         }
     }
@@ -174,13 +191,11 @@ class IntegrationService
         ]);
     }
 
-    private function handleIntegrationError(\Exception $e, LeadIntegration $leadIntegration, Lead $lead, Integration $integration)
+    private function handleIntegrationError(\Throwable $e, LeadIntegration $leadIntegration, Lead $lead, Integration $integration)
     {
-        $leadIntegration->update([
+        $leadIntegration->update(array_merge([
             'status' => 'failed',
-            'answer' => $e->getMessage(),
-            'answer_code' => 500,
-        ]);
+        ], $this->failureResponseData($e)));
 
         Log::error('Error enviando integracion', [
             'lead_id' => $leadIntegration->lead_id,
@@ -192,6 +207,39 @@ class IntegrationService
             'exception_class' => get_class($e),
             'timestamp' => now()->toDateTimeString(),
         ]);
+    }
+
+    /** Keep an HTTP response body/status when the client throws after receiving one. */
+    protected function failureResponseData(\Throwable $exception): array
+    {
+        $response = null;
+
+        if (method_exists($exception, 'response')) {
+            $response = $exception->response();
+        }
+
+        if (! $response && method_exists($exception, 'getResponse')) {
+            $response = $exception->getResponse();
+        }
+
+        if ($response && method_exists($response, 'getStatusCode') && method_exists($response, 'getBody')) {
+            return [
+                'answer' => (string) $response->getBody(),
+                'answer_code' => (int) $response->getStatusCode(),
+            ];
+        }
+
+        if ($response && method_exists($response, 'body') && method_exists($response, 'status')) {
+            return [
+                'answer' => (string) $response->body(),
+                'answer_code' => (int) $response->status(),
+            ];
+        }
+
+        return [
+            'answer' => $exception->getMessage(),
+            'answer_code' => 500,
+        ];
     }
 
     private function normalizeIntegrationType(?string $type): string

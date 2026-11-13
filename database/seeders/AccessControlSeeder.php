@@ -14,8 +14,8 @@ class AccessControlSeeder extends Seeder
     {
         $bootstrapEmails = ['sebastian.ayala@leadsya.com', 'edwin.hernandez@leadsya.com'];
         $bootstrapUsers = User::query()->whereRaw('LOWER(email) IN (?, ?)', $bootstrapEmails)->get();
-        if ($bootstrapUsers->count() !== count($bootstrapEmails)) {
-            throw new \RuntimeException('Verifica que existan las cuentas sebastian.ayala@leadsya.com y edwin.hernandez@leadsya.com antes de asignar los Superadministradores iniciales.');
+        if (! $bootstrapUsers->contains(fn (User $user) => strtolower($user->email) === 'sebastian.ayala@leadsya.com')) {
+            throw new \RuntimeException('La cuenta sebastian.ayala@leadsya.com debe existir antes de asignar el Superadministrador inicial.');
         }
 
         app(PermissionCatalog::class)->seed();
@@ -37,14 +37,21 @@ class AccessControlSeeder extends Seeder
 
             $defaults = config('access_control.role_defaults.'.$role->slug, []);
             if ($defaults === '*') {
-                $defaults = Permission::query()->pluck('id')->all();
+                // New budget and investment-report permissions are granted only to
+                // super administrators automatically; other roles are assigned manually.
+                $rolePermissions = Permission::query()->when($role->slug !== 'super_administrador', fn ($query) => $query->whereNotIn('resource', [
+                    'presupuestos', 'reportes_inversion_general', 'reportes_inversion_cliente', 'reportes_google_ads', 'reportes_meta_ads',
+                ]))->pluck('id')->all();
+                $defaults = $rolePermissions;
                 $role->permissions()->sync($defaults);
             } elseif ($defaults === '@customer_views') {
                 $role->permissions()->sync(Permission::query()
                     ->where('action', 'ver')
                     ->whereNotIn('resource', [
                         'usuarios', 'roles', 'permisos',
+                        'google_ads_analytics_assets',
                         'meta_ad_account_subscription_jobs', 'meta_whatsapp_subscription_jobs', 'meta_page_subscription_jobs',
+                        'presupuestos', 'reportes_inversion_general', 'reportes_inversion_cliente', 'reportes_google_ads', 'reportes_meta_ads',
                     ])
                     ->pluck('id')->all());
             } else {
@@ -54,7 +61,9 @@ class AccessControlSeeder extends Seeder
             }
         }
 
-        // Grant the requested permanent administrator role only to matching existing accounts.
+        // Grant the requested permanent administrator role to each matching account that exists.
+        // Sebastian is required; Edwin is an optional second bootstrap account in environments
+        // where that user has not been created yet.
         foreach ($bootstrapUsers as $user) {
             $user->roles()->syncWithoutDetaching([Role::query()->where('slug', 'super_administrador')->value('id')]);
             $user->permissions()->sync(Permission::query()->pluck('id')->all());

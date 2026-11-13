@@ -18,6 +18,16 @@ class LeadIntegration extends Model
         'answer',
         'answer_code',
         'status',
+        'is_reprocessed',
+        'reprocess_count',
+        'last_reprocessed_at',
+        'reprocessed_by',
+    ];
+
+    protected $casts = [
+        'is_reprocessed' => 'boolean',
+        'reprocess_count' => 'integer',
+        'last_reprocessed_at' => 'datetime',
     ];
 
     // Relaciones

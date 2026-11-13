@@ -106,11 +106,18 @@ class GoogleAdsAuthService
                 ]);
 
             if (! $response->successful()) {
-                $this->lastRefreshError = 'Google OAuth respondio con estado '.$response->status().'.';
+                $oauthError = (string) $response->json('error', '');
+                $this->lastRefreshError = match ($oauthError) {
+                    'unauthorized_client' => 'Google rechazó el cliente OAuth (unauthorized_client). En OAuth Playground confirma “Use your own OAuth credentials”, OAuth flow “Server-side” y Access type “Offline”. Client ID, Client Secret y Refresh Token deben corresponder al mismo cliente OAuth de tipo Aplicación web; copia el Refresh Token de Step 2.',
+                    'invalid_client' => 'Google rechazó el Client ID o Client Secret (invalid_client). Confirma que ambos valores correspondan al mismo cliente OAuth y vuelve a guardarlos.',
+                    'invalid_grant' => 'Google rechazó el Refresh Token (invalid_grant). Puede estar revocado, vencido o pertenecer a otro cliente OAuth; genera uno nuevo con el Client ID y Client Secret guardados aquí.',
+                    default => 'Google OAuth respondió con estado '.$response->status().($oauthError !== '' ? ' ('.$oauthError.')' : '').'. Revisa el cliente OAuth y el Refresh Token.',
+                };
 
                 Log::error('Google Ads token refresh failed.', [
                     'credential_id' => $credential->id,
                     'status' => $response->status(),
+                    'oauth_error' => $oauthError !== '' ? $oauthError : null,
                     'customer_id_masked' => SensitiveValue::redact($credential->customer_id),
                     'mcc_id_masked' => SensitiveValue::redact($credential->mcc_id),
                     'response_excerpt' => mb_substr($response->body(), 0, 500),

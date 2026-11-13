@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\AccessControl\PermissionCatalog;
+use App\Services\AccessControl\ConfigurationCatalog;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -22,7 +23,13 @@ class AuthorizeWebPermission
             abort(403, 'No se pudo validar el permiso de esta solicitud.');
         }
 
-        if (str_starts_with($routeName, 'configuracion.')
+        if ($routeName === 'configuracion.index') {
+            abort_unless(app(ConfigurationCatalog::class)->canAccessHub($user), 403);
+
+            return $next($request);
+        }
+
+        if (preg_match('/^configuracion\.(usuarios|roles|permisos)(\.|$)/', $routeName)
             && ! $user->isSuperAdmin()
             && ! $user->roles()->where('slug', 'administrador')->exists()) {
             abort(403, 'La configuración de usuarios es exclusiva de Administradores y Superadministradores.');
@@ -36,7 +43,8 @@ class AuthorizeWebPermission
         if ($permission && ! $user->hasPermission($permission)) {
             abort(403, 'No tienes permiso para realizar esta acción.');
         }
-        if (! $permission && ! preg_match('/^(profile|verification\.|password\.confirm$|generate-url$|logout$)/', $routeName)) {
+        if (! $permission && ! in_array($routeName, ['home', 'inicio'], true)
+            && ! preg_match('/^(profile|verification\.|password\.confirm$|logout$)/', $routeName)) {
             abort(403, 'La ruta no tiene un permiso configurado.');
         }
 

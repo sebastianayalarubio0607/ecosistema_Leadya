@@ -34,6 +34,7 @@
                         @if ($landingRoute)
                             <a href="{{ route($landingRoute) }}" class="inline-flex min-h-11 items-center justify-center rounded-xl bg-gradient-to-r from-purple-500 to-teal-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-purple-950/25 transition hover:brightness-110">Ir a un módulo disponible</a>
                         @endif
+                        <a href="{{ route('inicio') }}" class="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/20 bg-white/5 px-5 py-3 text-sm font-semibold text-white/85 transition hover:bg-white/10">Ir al inicio</a>
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button type="submit" class="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-white/20 bg-white/5 px-5 py-3 text-sm font-semibold text-white/85 transition hover:bg-white/10 sm:w-auto">Cerrar sesión</button>

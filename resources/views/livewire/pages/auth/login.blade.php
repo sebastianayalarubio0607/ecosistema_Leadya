@@ -1,7 +1,6 @@
 <?php
 
 use App\Livewire\Forms\LoginForm;
-use App\Services\AccessControl\PermissionCatalog;
 use Illuminate\Support\Facades\Session;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
@@ -13,18 +12,15 @@ new #[Layout('layouts.guest')] class extends Component
     /**
      * Handle an incoming authentication request.
      */
-    public function login(): void
+    public function login(string $recaptchaToken = ''): void
     {
         $this->validate();
 
-        $this->form->authenticate();
+        $this->form->authenticate($recaptchaToken);
 
         Session::regenerate();
 
-        $landingRoute = app(PermissionCatalog::class)->landingRoute(auth()->user());
-        $defaultRoute = $landingRoute ? route($landingRoute, absolute: false) : route('dashboard', absolute: false);
-
-        $this->redirectIntended(default: $defaultRoute, navigate: true);
+        $this->redirect(route('inicio', absolute: false), navigate: true);
     }
 }; ?>
 
@@ -42,6 +38,7 @@ new #[Layout('layouts.guest')] class extends Component
             {{ $errors->first('form.email') }}
         </div>
     @endif
+    <x-input-error :messages="$errors->get('recaptcha')" class="mb-4 text-rose-200" />
 
     <form wire:submit="login" class="space-y-5">
         <div>
@@ -70,7 +67,48 @@ new #[Layout('layouts.guest')] class extends Component
                 <span wire:loading.remove wire:target="login">Iniciar sesión</span>
                 <span wire:loading wire:target="login">Ingresando…</span>
             </button>
+            <p data-recaptcha-error class="hidden text-center text-sm text-rose-200" role="alert" aria-live="polite"></p>
             <p class="text-center text-xs leading-5 text-white/45">Si tu cuenta está bloqueada, restablece la contraseña para volver a ingresar.</p>
         </div>
     </form>
 </div>
+
+@script
+<script>
+    const loginForm = $wire.$el.querySelector('form[wire\\:submit="login"]');
+    const recaptchaSiteKey = @js(config('services.recaptcha.site_key'));
+
+    if (loginForm && recaptchaSiteKey && !loginForm.dataset.recaptchaReady) {
+        loginForm.dataset.recaptchaReady = '1';
+
+        loginForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+
+            const errorBox = loginForm.querySelector('[data-recaptcha-error]');
+            errorBox?.classList.add('hidden');
+
+            try {
+                if (!window.grecaptcha) {
+                    throw new Error('reCAPTCHA no está disponible. Recarga la página e inténtalo de nuevo.');
+                }
+
+                const token = await new Promise((resolve, reject) => {
+                    window.grecaptcha.ready(() => {
+                        window.grecaptcha.execute(recaptchaSiteKey, { action: 'login' })
+                            .then(resolve)
+                            .catch(reject);
+                    });
+                });
+
+                await $wire.call('login', token);
+            } catch (error) {
+                if (errorBox) {
+                    errorBox.textContent = error.message || 'No se pudo cargar reCAPTCHA. Inténtalo de nuevo.';
+                    errorBox.classList.remove('hidden');
+                }
+            }
+        }, true);
+    }
+</script>
+@endscript

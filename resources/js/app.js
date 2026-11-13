@@ -1,5 +1,26 @@
 import './bootstrap';
 
+let investmentChartModule;
+const investmentChartSelector = '[data-budget-overview-chart], [data-budget-platform-chart], [data-budget-history-chart], [data-google-ads-chart], [data-meta-ads-chart]';
+const loadInvestmentChart = () => {
+    if (!document.querySelector(investmentChartSelector)) return;
+    investmentChartModule ??= import('./budget-investment-chart');
+    investmentChartModule.then(({ renderBudgetCharts }) => renderBudgetCharts());
+};
+document.addEventListener('DOMContentLoaded', loadInvestmentChart);
+document.addEventListener('livewire:navigated', loadInvestmentChart);
+document.addEventListener('livewire:navigating', () => {
+    investmentChartModule?.then(({ disposeBudgetCharts }) => disposeBudgetCharts());
+});
+document.addEventListener('livewire:init', () => {
+    loadInvestmentChart();
+    window.Livewire.hook('morph.updated', ({ el }) => {
+        if (!el.matches?.(investmentChartSelector) && !el.querySelector?.(investmentChartSelector)) return;
+        loadInvestmentChart();
+        investmentChartModule?.then(({ renderBudgetCharts }) => renderBudgetCharts(el));
+    });
+});
+
 const parseSortableValue = (value) => {
     const raw = String(value ?? '').trim();
     if (!raw || raw === '-') {
@@ -60,7 +81,8 @@ const setupSortableTables = () => {
                 window.requestAnimationFrame(() => {
                     const currentDirection = button.dataset.sortDirection || 'none';
                     const nextDirection = currentDirection === 'asc' ? 'desc' : 'asc';
-                    const rows = Array.from(tbody.rows);
+                    const rows = Array.from(tbody.rows).filter((row) => !row.hasAttribute('data-sort-fixed'));
+                    const fixedRows = Array.from(tbody.rows).filter((row) => row.hasAttribute('data-sort-fixed'));
 
                     table.querySelectorAll('[data-sort-header]').forEach((header) => {
                         header.dataset.sortDirection = 'none';
@@ -85,6 +107,7 @@ const setupSortableTables = () => {
                     });
 
                     rows.forEach((row) => tbody.appendChild(row));
+                    fixedRows.forEach((row) => tbody.appendChild(row));
                     window.setTimeout(() => status?.classList.add('hidden'), 120);
                 });
             });

@@ -36,6 +36,26 @@ class FreshworksOpportunityAwareIntegrationService extends IntegrationService
         );
     }
 
+    /**
+     * Reprocess an existing delivery using this service's dispatch override.
+     * This keeps Freshworks Opportunity routing active during retries as well.
+     */
+    public function processExistingLeadIntegration(int $leadIntegrationId): void
+    {
+        $leadIntegration = LeadIntegration::query()
+            ->with(['lead', 'integration.integrationtype'])
+            ->find($leadIntegrationId);
+
+        if (! $leadIntegration
+            || $leadIntegration->status !== 'pending'
+            || ! $leadIntegration->lead
+            || ! $leadIntegration->integration) {
+            return;
+        }
+
+        $this->sendToIntegration($leadIntegration->lead, $leadIntegration->integration, $leadIntegration);
+    }
+
     protected function sendToIntegration(Lead $lead, Integration $integration, LeadIntegration $leadIntegration)
     {
         if (! $this->isFreshworksOpportunity($integration)) {
@@ -50,11 +70,10 @@ class FreshworksOpportunityAwareIntegrationService extends IntegrationService
                 'answer_code' => $response->status(),
             ]);
         } catch (\Throwable $exception) {
-            $leadIntegration->update([
-                'status' => 'failed',
-                'answer' => $exception->getMessage(),
-                'answer_code' => 500,
-            ]);
+            $leadIntegration->update(array_merge(
+                ['status' => 'failed'],
+                $this->failureResponseData($exception)
+            ));
 
             Log::error('Error enviando Freshworks-Oportunidad', [
                 'lead_id' => $lead->id,

@@ -21,6 +21,8 @@ class AccessControlManager extends Component
 {
     #[Locked]
     public string $section = 'usuarios';
+    #[Locked]
+    public ?string $activeModal = null;
     public string $search = '';
     public ?int $editingUserId = null;
     public ?int $editingRoleId = null;
@@ -35,6 +37,9 @@ class AccessControlManager extends Component
     public string $roleSlug = '';
     public string $roleDescription = '';
     public array $rolePermissionIds = [];
+    public array $bulkUserIds = [];
+    public array $bulkPermissionIds = [];
+    public string $bulkAction = 'add';
     public string $permissionName = '';
     public string $permissionModule = 'leadsya';
     public string $permissionResource = '';
@@ -44,7 +49,7 @@ class AccessControlManager extends Component
 
     public function mount(string $section = 'usuarios'): void
     {
-        abort_unless(in_array($section, ['usuarios', 'roles', 'permisos'], true), 404);
+        abort_unless(in_array($section, ['usuarios', 'roles', 'permisos', 'asignacion'], true), 404);
         $this->section = $section;
         $this->authorizeSection('ver');
     }
@@ -53,17 +58,21 @@ class AccessControlManager extends Component
     {
         $data = match ($this->section) {
             'usuarios' => [
-                'users' => User::query()->with(['roles', 'customers'])
-                    ->when(! auth()->user()->isSuperAdmin(), fn ($query) => $query
-                        ->whereDoesntHave('roles', fn ($roles) => $roles->where('is_super_admin', true))
-                        ->whereHas('customers', fn ($customers) => $customers->whereIn('customers.id', auth()->user()->accessibleCustomerIds()))
-                        ->whereDoesntHave('customers', fn ($customers) => $customers->whereNotIn('customers.id', auth()->user()->accessibleCustomerIds())))
+                'users' => $this->manageableUsersQuery()->with(['roles', 'customers'])
                     ->when($this->search !== '', fn ($query) => $query->where(fn ($q) => $q->where('name', 'like', '%'.$this->search.'%')->orWhere('email', 'like', '%'.$this->search.'%')))->orderBy('name')->paginate(15),
                 'roles' => Role::query()->orderBy('name')->get(),
                 'customers' => Customer::query()->orderBy('name')->get(['id', 'name']),
                 'permissions' => Permission::query()->orderBy('resource')->orderBy('action')->get(),
             ],
             'roles' => ['roles' => Role::query()->withCount('users')->with('permissions')->orderBy('name')->get(), 'permissions' => Permission::query()->orderBy('resource')->orderBy('action')->get()],
+            'asignacion' => [
+                'users' => $this->manageableUsersQuery()->with(['roles', 'customers'])
+                    ->when($this->search !== '', fn ($query) => $query->where(fn ($inner) => $inner->where('name', 'like', '%'.$this->search.'%')->orWhere('email', 'like', '%'.$this->search.'%')))
+                    ->orderBy('name')->limit(250)->get(),
+                'permissions' => Permission::query()
+                    ->when(! auth()->user()->isSuperAdmin(), fn ($query) => $query->whereIn('id', auth()->user()->permissions()->select('permissions.id')))
+                    ->orderBy('resource')->orderBy('action')->get(),
+            ],
             default => ['permissions' => Permission::query()->orderBy('resource')->orderBy('action')->when($this->search !== '', fn ($query) => $query->where('name', 'like', '%'.$this->search.'%'))->paginate(30)],
         };
 
@@ -74,6 +83,7 @@ class AccessControlManager extends Component
     {
         $this->authorizeAction('usuarios', 'crear');
         $this->resetUserForm();
+        $this->activeModal = 'user';
         $this->roleId = Role::query()->where('slug', 'trafficker')->value('id');
         $this->applyRoleDefaults();
     }
@@ -84,6 +94,7 @@ class AccessControlManager extends Component
         $user = User::query()->with(['roles', 'permissions', 'customers'])->findOrFail($id);
         app(AccessControlService::class)->assertCanManageTarget(auth()->user(), $user);
         $this->editingUserId = $user->id;
+        $this->activeModal = 'user';
         $this->name = $user->name;
         $this->email = $user->email;
         $this->roleId = $user->roles->first()?->id;
@@ -94,6 +105,11 @@ class AccessControlManager extends Component
 
     public function applyRoleDefaults(): void
     {
+        // Roles provide defaults only when a new account is being created.
+        if ($this->editingUserId !== null) {
+            return;
+        }
+
         $role = Role::query()->with('permissions')->find($this->roleId);
         if (! $role) {
             $this->permissionIds = [];
@@ -160,16 +176,48 @@ class AccessControlManager extends Component
         $this->notice = 'Se solicitó el envío del enlace para restablecer la contraseña.';
     }
 
+    public function applyBulkPermissions(): void
+    {
+        $this->authorizeAction('usuarios', 'actualizar');
+        $this->validate([
+            'bulkUserIds' => ['required', 'array', 'min:1', 'max:250'],
+            'bulkUserIds.*' => ['integer', 'distinct', 'exists:users,id'],
+            'bulkPermissionIds' => ['required', 'array', 'min:1'],
+            'bulkPermissionIds.*' => ['integer', 'distinct', 'exists:permissions,id'],
+            'bulkAction' => ['required', Rule::in(['add', 'remove'])],
+        ]);
+
+        $affected = app(AccessControlService::class)->applyPermissionsInBulk(
+            $this->bulkUserIds,
+            $this->bulkPermissionIds,
+            $this->bulkAction,
+            auth()->user()
+        );
+
+        $this->notice = $this->bulkAction === 'add'
+            ? "Permisos agregados a {$affected} usuario(s)."
+            : "Permisos retirados a {$affected} usuario(s).";
+        $this->reset('bulkUserIds', 'bulkPermissionIds');
+        $this->bulkAction = 'add';
+    }
+
+    public function closeModal(): void
+    {
+        $this->activeModal = null;
+    }
+
     public function newRole(): void
     {
         $this->authorizeAction('roles', 'crear');
         $this->resetRoleForm();
+        $this->activeModal = 'role';
     }
 
     public function newPermission(): void
     {
         $this->authorizeAction('permisos', 'crear');
         $this->resetPermissionForm();
+        $this->activeModal = 'permission';
     }
 
     public function editRole(int $id): void
@@ -180,6 +228,7 @@ class AccessControlManager extends Component
             abort(403);
         }
         $this->editingRoleId = $role->id;
+        $this->activeModal = 'role';
         $this->roleName = $role->name;
         $this->roleSlug = $role->slug;
         $this->roleDescription = $role->description ?? '';
@@ -206,15 +255,11 @@ class AccessControlManager extends Component
         if ($role->is_super_admin && ! auth()->user()->isSuperAdmin()) {
             abort(403);
         }
-        $previousPermissionIds = $role->exists
-            ? $role->permissions()->pluck('permissions.id')->map(fn ($id) => (int) $id)
-            : collect();
-        \Illuminate\Support\Facades\DB::transaction(function () use ($role, $ids, $previousPermissionIds): void {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($role, $ids): void {
             $role->fill(['name' => $this->roleName, 'slug' => Str::slug($this->roleSlug, '_'), 'description' => $this->roleDescription])->save();
             $role->permissions()->sync($ids->all());
-            app(AccessControlService::class)->syncRolePermissionAssignments($role, $previousPermissionIds, $ids);
         });
-        $this->notice = 'Rol guardado. Los permisos heredados se actualizaron para sus usuarios; los permisos y excepciones individuales se conservaron.';
+        $this->notice = 'Rol guardado. Esta plantilla se aplicará a usuarios nuevos; los usuarios existentes conservan sus permisos individuales.';
         $this->resetRoleForm();
     }
 
@@ -234,6 +279,7 @@ class AccessControlManager extends Component
         $this->authorizeAction('permisos', 'actualizar');
         $permission = Permission::query()->findOrFail($id);
         $this->editingPermissionId = $permission->id;
+        $this->activeModal = 'permission';
         $this->permissionName = $permission->name;
         $this->permissionModule = $permission->module;
         $this->permissionResource = $permission->resource;
@@ -280,7 +326,9 @@ class AccessControlManager extends Component
 
     private function authorizeSection(string $action): void
     {
-        $this->authorizeAction($this->section, $action);
+        $resource = $this->section === 'asignacion' ? 'usuarios' : $this->section;
+        $requiredAction = $this->section === 'asignacion' ? 'actualizar' : $action;
+        $this->authorizeAction($resource, $requiredAction);
     }
 
     private function authorizeAction(string $resource, string $action): void
@@ -288,20 +336,31 @@ class AccessControlManager extends Component
         abort_unless(auth()->user()?->hasPermission(PermissionCatalog::PREFIX.'.'.$resource.'.'.$action), 403);
     }
 
+    private function manageableUsersQuery()
+    {
+        return User::query()->when(! auth()->user()->isSuperAdmin(), fn ($query) => $query
+            ->whereDoesntHave('roles', fn ($roles) => $roles->where('is_super_admin', true))
+            ->whereHas('customers', fn ($customers) => $customers->whereIn('customers.id', auth()->user()->accessibleCustomerIds()))
+            ->whereDoesntHave('customers', fn ($customers) => $customers->whereNotIn('customers.id', auth()->user()->accessibleCustomerIds())));
+    }
+
     private function resetUserForm(): void
     {
         $this->reset('editingUserId', 'name', 'email', 'roleId', 'permissionIds', 'customerIds', 'subscriptionActive');
+        $this->activeModal = null;
         $this->subscriptionActive = true;
     }
 
     private function resetRoleForm(): void
     {
         $this->reset('editingRoleId', 'roleName', 'roleSlug', 'roleDescription', 'rolePermissionIds');
+        $this->activeModal = null;
     }
 
     private function resetPermissionForm(): void
     {
         $this->reset('editingPermissionId', 'permissionName', 'permissionResource', 'permissionAction', 'permissionDescription');
         $this->permissionModule = 'leadsya';
+        $this->activeModal = null;
     }
 }

@@ -31,8 +31,8 @@
         @if (Route::has('login'))
             <div class="sm:fixed sm:top-0 sm:right-0 p-6 text-right z-10">
                 @auth
-                    <a href="{{ url('/dashboard') }}"
-                        class="font-semibold text-white hover:text-[#00A99D] focus:outline focus:outline-2 focus:rounded-sm focus:outline-[#00A99D]">Dashboard</a>
+                    <a href="{{ route('inicio') }}"
+                        class="font-semibold text-white hover:text-[#00A99D] focus:outline focus:outline-2 focus:rounded-sm focus:outline-[#00A99D]">Ir a mi inicio</a>
                 @else
                     <a href="{{ route('login') }}"
                         class="font-semibold text-white hover:text-[#00A99D] focus:outline focus:outline-2 focus:rounded-sm focus:outline-[#00A99D]">Log
@@ -44,9 +44,6 @@
                             class="ml-4 font-semibold text-white hover:text-[#00A99D] focus:outline focus:outline-2 focus:rounded-sm focus:outline-[#00A99D]">Register</a>
                     @endif
                 @endauth
-                   <a href="{{ route('generate-url') }}"
-                        class="ml-4 font-semibold text-white hover:text-[#00A99D] focus:outline focus:outline-2 focus:rounded-sm focus:outline-[#00A99D]">Generar
-                        URL</a>
             </div>
         @endif
 
@@ -62,9 +59,9 @@
                 </p>
 
                 <div class="mt-10 flex justify-center gap-6">
-                    <a href="{{ route('login') }}"
+                    <a href="{{ auth()->check() ? route('inicio') : route('login') }}"
                         class="px-8 py-3 bg-[#00A99D] text-white font-bold rounded-full hover:bg-[#48c3a1] transition-all transform hover:scale-105 shadow-lg">
-                        Empezar ahora
+                        {{ auth()->check() ? 'Ir a mi inicio' : 'Empezar ahora' }}
                     </a>
                     <a href="#"
                         class="px-8 py-3 border-2 border-white text-white font-bold rounded-full hover:bg-white hover:text-[#a06bd9] transition-all transform hover:scale-105">

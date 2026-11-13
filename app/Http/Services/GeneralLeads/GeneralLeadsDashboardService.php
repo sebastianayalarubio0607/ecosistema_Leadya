@@ -156,12 +156,22 @@ class GeneralLeadsDashboardService
             return $row;
         });
 
+        $filtersData = $this->shell($filters)['filters'];
+        $filtersData['from'] = $filters->from->format('Y-m-d\\TH:i');
+        $filtersData['to'] = $filters->to->format('Y-m-d\\TH:i');
+        $filtersData['clear_url'] = $request->routeIs('leads-module.*')
+            ? route('leads-module.period')
+            : route('dashboard.general-leads.list');
+
         return [
             'title' => $this->listTitle($request),
             'period' => $filters->from->format('Y-m-d H:i').' A '.$filters->to->format('Y-m-d H:i'),
-            'back_url' => route('dashboard.general-leads', $filters->query()),
+            'back_url' => $request->routeIs('leads-module.*')
+                ? route('leads-module.index')
+                : route('dashboard.general-leads', $filters->query()),
             'export_url' => route('dashboard.general-leads.list.export', $request->except('page')),
             'columns' => $columns,
+            'filters' => $filtersData,
             'leads' => $leads,
         ];
     }
@@ -198,7 +208,7 @@ class GeneralLeadsDashboardService
                 'customer:id,name',
                 'integration:id,name',
                 'leadIntegrations' => function ($query) {
-                    $query->select('id', 'lead_id', 'integration_id', 'status', 'answer_code', 'updated_at')
+                    $query->select('id', 'lead_id', 'integration_id', 'status', 'answer_code', 'is_reprocessed', 'reprocess_count', 'updated_at')
                         ->with('integration:id,name')
                         ->orderBy('id');
                 },
@@ -222,6 +232,24 @@ class GeneralLeadsDashboardService
             ->selectRaw("COALESCE(NULLIF(source_list.name, ''), 'Sin Source') as source_name")
             ->selectRaw("COALESCE(NULLIF(origin_list.name, ''), NULLIF(leads.campaign_origin, ''), 'Sin Origen') as origin_name")
             ->selectRaw("COALESCE(NULLIF(platform_list.name, ''), NULLIF(leads.plataforma, ''), 'Sin Medio') as type_name");
+
+        if ($request->filled('integration_status')) {
+            $integrationStatus = (string) $request->input('integration_status');
+            $query->whereHas('leadIntegrations', fn ($deliveries) => $deliveries->where('status', $integrationStatus));
+        }
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($matches) use ($search): void {
+                if (ctype_digit($search)) {
+                    $matches->orWhere('leads.id', (int) $search);
+                }
+                $matches->orWhere('leads.name', 'like', '%'.$search.'%')
+                    ->orWhere('leads.last_name', 'like', '%'.$search.'%')
+                    ->orWhere('leads.email', 'like', '%'.$search.'%')
+                    ->orWhere('leads.phone', 'like', '%'.$search.'%');
+            });
+        }
 
         $scope = (string) $request->query('scope', 'total');
         if ($scope === 'managed') {
@@ -1225,8 +1253,11 @@ class GeneralLeadsDashboardService
         return collect($statuses)
             ->map(function (array $status) {
                 $answerCode = $status['answer_code'] ? ' ('.$status['answer_code'].')' : '';
+                $reprocessed = $status['is_reprocessed']
+                    ? 'REPROCESADA'.($status['reprocess_count'] > 1 ? ' × '.$status['reprocess_count'] : '').' · '
+                    : '';
 
-                return $status['integration'].': '.$status['status_label'].$answerCode;
+                return $reprocessed.$status['integration'].': '.$status['status_label'].$answerCode;
             })
             ->implode(' | ');
     }
@@ -1242,11 +1273,14 @@ class GeneralLeadsDashboardService
                 $status = strtolower(trim((string) ($leadIntegration->status ?? '')));
 
                 return [
+                    'id' => (int) $leadIntegration->id,
                     'integration' => $leadIntegration->integration?->name
                         ?: ($leadIntegration->integration_id ? 'Integracion #'.$leadIntegration->integration_id : 'Integracion'),
                     'status' => $status ?: 'unknown',
                     'status_label' => $this->leadIntegrationStatusLabel($status),
                     'answer_code' => $leadIntegration->answer_code,
+                    'is_reprocessed' => (bool) $leadIntegration->is_reprocessed,
+                    'reprocess_count' => (int) $leadIntegration->reprocess_count,
                 ];
             })
             ->values()
@@ -1258,11 +1292,25 @@ class GeneralLeadsDashboardService
         return collect($this->formatLeadIntegrationStatuses($lead))
             ->map(function (array $status) {
                 $answerCode = $status['answer_code'] ? ' ('.$status['answer_code'].')' : '';
-                $rawAnswerCode = trim((string) ($status['answer_code'] ?? ''));
+                $isSuccess = $status['status'] === 'completed';
+                $isFailed = $status['status'] === 'failed';
+                $reprocessCount = max(0, (int) ($status['reprocess_count'] ?? 0));
+                $isReprocessed = (bool) $status['is_reprocessed'] || $reprocessCount > 0;
+                $reprocessedPrefix = $isReprocessed
+                    ? 'REINTENTO #'.max(1, $reprocessCount).' · '
+                    : '';
 
                 return [
-                    'text' => $status['integration'].': '.$status['status_label'].$answerCode,
-                    'is_success' => $rawAnswerCode !== '' && is_numeric($rawAnswerCode) && in_array((int) $rawAnswerCode, [200, 201], true),
+                    'id' => $status['id'],
+                    'integration' => $status['integration'],
+                    'text' => $reprocessedPrefix.$status['integration'].': '.$status['status_label'].$answerCode,
+                    'status' => $status['status'],
+                    'is_success' => $isSuccess,
+                    'is_failed' => $isFailed,
+                    'is_pending' => $status['status'] === 'pending',
+                    'is_reprocessed' => $isReprocessed,
+                    'reprocess_count' => $reprocessCount,
+                    'can_reprocess' => $status['status'] !== 'pending',
                 ];
             })
             ->values()

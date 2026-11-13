@@ -14,6 +14,14 @@
                 'icon' => 'credentials',
             ],
             [
+                'title' => 'Google Analytics y Tag Manager',
+                'description' => 'Administra el token de OAuth Playground e importa recursos para asignarlos a clientes.',
+                'route' => 'google-ads.analytics-assets.index',
+                'label' => 'Abrir recursos',
+                'icon' => 'credentials',
+                'permission' => 'leadsya.google_ads_analytics_assets.ver',
+            ],
+            [
                 'title' => 'Campanas',
                 'description' => 'Consulta metricas sincronizadas por campana y cliente.',
                 'route' => 'google-ads.campaigns.index',
@@ -66,6 +74,7 @@
 
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             @foreach($sections as $section)
+                @if(!isset($section['permission']) || auth()->user()?->hasPermission($section['permission']))
                 <a href="{{ route($section['route']) }}"
                    class="group rounded-2xl border border-white/10 bg-zinc-950/25 p-5 backdrop-blur transition hover:bg-white/5">
                     <div class="inline-flex h-12 items-center gap-2 rounded-xl bg-white/10 px-3 text-white/80">
@@ -105,6 +114,7 @@
                         {{ $section['label'] }}
                     </div>
                 </a>
+                @endif
             @endforeach
         </div>
     </section>

@@ -11,6 +11,7 @@ use Illuminate\Notifications\Notifiable;
 use App\Notifications\ResetPasswordNotification;
 use App\Notifications\VerifyEmailNotification;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
 class User extends Authenticatable implements MustVerifyEmailContract
@@ -83,6 +84,11 @@ class User extends Authenticatable implements MustVerifyEmailContract
     public function customers(): BelongsToMany
     {
         return $this->belongsToMany(Customer::class);
+    }
+
+    public function activityLogs(): HasMany
+    {
+        return $this->hasMany(UserActivityLog::class, 'actor_user_id');
     }
 
     public function isSuperAdmin(): bool

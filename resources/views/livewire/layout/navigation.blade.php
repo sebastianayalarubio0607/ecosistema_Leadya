@@ -9,16 +9,28 @@ new class extends Component {};
 @php
     $navItems = [
         [
+            'label' => 'Leads',
+            'route' => 'leads-module.index',
+            'active' => ['leads-module.*'],
+            'icon' => 'ad-accounts',
+        ],
+        [
             'label' => 'Gestion de leads',
             'route' => 'lead-management.index',
             'active' => ['lead-management.*'],
-            'icon' => 'crm-states',
+            'icon' => 'puzzle',
         ],
         [
             'label' => 'Dashboards',
             'route' => 'dashboard',
             'active' => ['dashboard'],
             'icon' => 'chart',
+        ],
+        [
+            'label' => 'Generador URL',
+            'route' => 'generate-url.index',
+            'active' => ['generate-url.*'],
+            'icon' => 'link',
         ],
 
         [
@@ -41,16 +53,28 @@ new class extends Component {};
             'icon' => 'google-ads-logo',
         ],
         [
+            'label' => 'Reportes',
+            'route' => 'reportes.index',
+            'active' => ['reportes.*'],
+            'icon' => 'pages',
+        ],
+        [
+            'label' => 'Presupuestos',
+            'route' => 'presupuestos.index',
+            'active' => ['presupuestos.*'],
+            'icon' => 'wallet',
+        ],
+        [
             'label' => 'Integrations',
             'route' => 'integrations.index',
             'active' => ['integrations.*'],
-            'icon' => 'link',
+            'icon' => 'forms',
         ],
         [
             'label' => 'Conectores IA',
             'route' => 'ai-connectors.index',
             'active' => ['ai-connectors.*'],
-            'icon' => 'puzzle',
+            'icon' => 'spark',
         ],
         [
             'label' => 'CRM States',
@@ -62,13 +86,13 @@ new class extends Component {};
             'label' => 'Pipelines',
             'route' => 'pipelines.index',
             'active' => ['pipelines.*'],
-            'icon' => 'funnel',
+            'icon' => 'ad-sets',
         ],
         [
             'label' => 'Integration Types',
             'route' => 'integrationtypes.index',
             'active' => ['integrationtypes.*'],
-            'icon' => 'puzzle',
+            'icon' => 'arrows',
         ],
 
         [
@@ -121,7 +145,7 @@ new class extends Component {};
             'label' => 'site links',
             'route' => 'site-links.index',
             'active' => ['site-links.*'],
-            'icon' => 'link',
+            'icon' => 'external-link',
         ],
 
         [
@@ -137,27 +161,29 @@ new class extends Component {};
             'icon' => 'currency',
         ],
         [
-            'label' => 'Configuración · Usuarios',
-            'route' => 'configuracion.usuarios.index',
-            'active' => ['configuracion.usuarios.*'],
-            'icon' => 'users',
-        ],
-        [
-            'label' => 'Configuración · Roles',
-            'route' => 'configuracion.roles.index',
-            'active' => ['configuracion.roles.*'],
-            'icon' => 'users',
-        ],
-        [
-            'label' => 'Configuración · Permisos',
-            'route' => 'configuracion.permisos.index',
-            'active' => ['configuracion.permisos.*'],
-            'icon' => 'users',
+            'label' => 'Configuración',
+            'route' => 'configuracion.index',
+            'active' => ['configuracion.*'],
+            'icon' => 'settings',
         ],
     ];
 
     $catalog = app(PermissionCatalog::class);
-    $navItems = array_values(array_filter($navItems, function (array $item) use ($catalog): bool {
+    $configurationCatalog = app(\App\Services\AccessControl\ConfigurationCatalog::class);
+    $configurationDestinations = $configurationCatalog->sections();
+    $hiddenConfigurationRoutes = array_column($configurationDestinations, 'route');
+
+    $navItems = array_values(array_filter($navItems, function (array $item) use ($catalog, $configurationCatalog, $hiddenConfigurationRoutes): bool {
+        // These catalogs now live inside the Configuration hub rather than the sidebar.
+        if (in_array($item['route'], $hiddenConfigurationRoutes, true)) {
+            return false;
+        }
+
+        // Show the hub when at least one destination is available to this user.
+        if ($item['route'] === 'configuracion.index') {
+            return auth()->user() && $configurationCatalog->canAccessHub(auth()->user());
+        }
+
         $permission = $catalog->forRouteName($item['route'], 'GET');
 
         return $permission !== null && auth()->user()?->hasPermission($permission);
@@ -176,8 +202,7 @@ new class extends Component {};
     $userName = auth()->user()?->name ?? 'Usuario';
     $userEmail = auth()->user()?->email ?? '';
     $userInitial = strtoupper(mb_substr($userName, 0, 1));
-    $homeRoute = auth()->user() ? $catalog->landingRoute(auth()->user()) : null;
-    $homeRoute ??= 'dashboard';
+    $homeRoute = auth()->user() ? 'inicio' : 'home';
     $clientRole = auth()->user()?->roles()->where('slug', 'cliente')->exists() ?? false;
 @endphp
 
@@ -249,6 +274,33 @@ new class extends Component {};
                             <path fill="#34A853"
                                 d="M9.8 5.1a2.4 2.4 0 0 1 4.2 2.4L8.5 17.9a2.4 2.4 0 1 1-4.2-2.3L9.8 5.1z" />
                             <circle cx="6.4" cy="17.1" r="3" fill="#FBBC04" />
+                        </svg>
+                    @elseif ($item['icon'] === 'settings')
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="m19.4 15 .06.06a1.7 1.7 0 1 1-2.4 2.4l-.06-.06a1.7 1.7 0 0 0-2.9 1.2v.15a1.7 1.7 0 1 1-3.4 0v-.09a1.7 1.7 0 0 0-2.9-1.2l-.06.06a1.7 1.7 0 1 1-2.4-2.4l.06-.06a1.7 1.7 0 0 0-1.2-2.9h-.15a1.7 1.7 0 1 1 0-3.4h.09a1.7 1.7 0 0 0 1.2-2.9l-.06-.06a1.7 1.7 0 1 1 2.4-2.4l.06.06a1.7 1.7 0 0 0 2.9-1.2v-.15a1.7 1.7 0 1 1 3.4 0v.09a1.7 1.7 0 0 0 2.9 1.2l.06-.06a1.7 1.7 0 1 1 2.4 2.4l-.06.06a1.7 1.7 0 0 0 1.2 2.9h.15a1.7 1.7 0 1 1 0 3.4h-.09a1.7 1.7 0 0 0-1.2 2.9Z" />
+                        </svg>
+                    @elseif ($item['icon'] === 'currency')
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15.5 8.5c-.7-.7-1.8-1-3-1-1.7 0-3 .9-3 2.2s1 1.9 3 2.3 3 1 3 2.3-1.3 2.2-3 2.2c-1.2 0-2.3-.3-3-1M12.5 5.8v12.4" />
+                        </svg>
+                    @elseif ($item['icon'] === 'wallet')
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6.5A2.5 2.5 0 016.5 4H19a1 1 0 011 1v14H6a3 3 0 01-3-3V6.5zM3 8h14a2 2 0 012 2v2h-4a2 2 0 000 4h4" />
+                            <circle cx="16" cy="14" r=".7" fill="currentColor" />
+                        </svg>
+                    @elseif ($item['icon'] === 'spark')
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" />
+                        </svg>
+                    @elseif ($item['icon'] === 'arrows')
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h13m0 0-3-3m3 3-3 3M20 17H7m0 0 3 3m-3-3 3-3" />
+                        </svg>
+                    @elseif ($item['icon'] === 'external-link')
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 5h6v6m-.5-5.5L11 13m4 0v5a1 1 0 01-1 1H6a1 1 0 01-1-1V9a1 1 0 011-1h5" />
                         </svg>
                     @elseif ($item['icon'] === 'users')
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">

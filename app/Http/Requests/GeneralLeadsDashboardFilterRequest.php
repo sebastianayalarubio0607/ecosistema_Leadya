@@ -19,6 +19,8 @@ class GeneralLeadsDashboardFilterRequest extends FormRequest
         return [
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
             'integration_id' => ['nullable', 'integer', 'exists:integrations,id'],
+            'integration_status' => ['nullable', 'string', 'in:pending,completed,failed'],
+            'search' => ['nullable', 'string', 'max:255'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
             'source' => ['nullable', 'string', 'max:255'],
@@ -54,7 +56,7 @@ class GeneralLeadsDashboardFilterRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        foreach (['customer_id', 'integration_id', 'from', 'to', 'source', 'campaign_origin', 'plataforma', 'crm_state', 'qualification', 'lenguaje', 'geo', 'ad_section', 'ad_entity_id', 'ad_entity_name'] as $key) {
+        foreach (['customer_id', 'integration_id', 'integration_status', 'search', 'from', 'to', 'source', 'campaign_origin', 'plataforma', 'crm_state', 'qualification', 'lenguaje', 'geo', 'ad_section', 'ad_entity_id', 'ad_entity_name'] as $key) {
             $value = $this->input($key);
             $this->merge([$key => is_string($value) && trim($value) === '' ? null : $value]);
         }

@@ -104,7 +104,7 @@ class MarkixIntegrationService
         }
 
         if (! is_string($value) || ! str_starts_with($value, self::PLACEHOLDER_PREFIX)) {
-            return $value;
+            return $this->normalizePhoneFieldValue($value, $targetVariable);
         }
 
         $encodedExpression = substr($value, strlen(self::PLACEHOLDER_PREFIX));
@@ -120,7 +120,7 @@ class MarkixIntegrationService
                 $leadValue = data_get($lead, $this->leadFieldAliasForIntegrationVariable($leadPath), '');
             }
 
-            return $this->resolveMappedIntegrationValue(
+            $resolved = $this->resolveMappedIntegrationValue(
                 $this->integrationVariableMappings($integration),
                 $targetVariable,
                 $leadPath,
@@ -128,8 +128,27 @@ class MarkixIntegrationService
                 $leadValue ?? '',
                 'MARKIX'
             );
+
+            return $this->normalizePhoneFieldValue($resolved, $targetVariable);
         }
 
-        return $this->renderIntegrationVariablePlaceholder($expression, $lead, $integration, [], 'MARKIX') ?? '';
+        $resolved = $this->renderIntegrationVariablePlaceholder($expression, $lead, $integration, [], 'MARKIX') ?? '';
+
+        return $this->normalizePhoneFieldValue($resolved, $targetVariable);
+    }
+
+    private function normalizePhoneFieldValue($value, ?string $targetVariable)
+    {
+        $normalizer = app(PhoneNumberE164Normalizer::class);
+
+        if (! $normalizer->isPhoneField($targetVariable)) {
+            return $value;
+        }
+
+        if (! is_scalar($value) && $value !== null) {
+            throw new RuntimeException('El valor configurado para el teléfono de Markix debe ser un número o texto.');
+        }
+
+        return $normalizer->normalize($value);
     }
 }

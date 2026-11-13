@@ -40,7 +40,7 @@ class AccessControlService
             }
         }
 
-        return DB::transaction(function () use ($data, $target, $role, $permissionIds, $customerIds): User {
+        return DB::transaction(function () use ($data, $target, $role, $permissionIds, $customerIds, $actor): User {
             $wasSubscriptionActive = $target?->estado_suscripcion;
             if ($target?->isSuperAdmin() && (! $role->is_super_admin || ! (bool) ($data['estado_suscripcion'] ?? true))) {
                 $this->lockSuperAdminAssignments();
@@ -64,79 +64,21 @@ class AccessControlService
             $user->roles()->sync([$role->id]);
             $rolePermissionIds = $role->permissions()->pluck('permissions.id')->map(fn ($id) => (int) $id);
             $permissionAssignments = $permissionIds->mapWithKeys(fn (int $id) => [
-                $id => ['is_role_default' => $rolePermissionIds->contains($id)],
+                // Record the template source only at creation; afterward all grants are user-owned.
+                $id => ['is_role_default' => ! $target && $rolePermissionIds->contains($id)],
             ]);
             $user->permissions()->sync($permissionAssignments->all());
-
-            // A missing role grant is an explicit per-user denial until that role grant is removed.
-            DB::table('permission_user_denials')->where('user_id', $user->id)->delete();
-            $deniedPermissionIds = $rolePermissionIds->diff($permissionIds);
-            if ($deniedPermissionIds->isNotEmpty()) {
-                DB::table('permission_user_denials')->insert(
-                    $deniedPermissionIds->map(fn (int $id) => [
-                        'user_id' => $user->id,
-                        'permission_id' => $id,
-                    ])->all()
-                );
-            }
             $user->customers()->sync($customerIds->all());
+
+            app(UserActivityLogger::class)->record(
+                $actor,
+                $target ? 'actualizar' : 'crear',
+                $user,
+                ['name', 'email', 'role', 'permissions', 'customers', 'estado_suscripcion']
+            );
 
             return $user->fresh(['roles', 'permissions', 'customers']);
         });
-    }
-
-    /**
-     * Propagate role additions and removals while preserving user grants and explicit denials.
-     *
-     * New role permissions are inherited unless the user has explicitly denied that permission.
-     * Removed role permissions are detached only when they were inherited from this role.
-     */
-    public function syncRolePermissionAssignments(Role $role, iterable $previousPermissionIds, iterable $permissionIds): void
-    {
-        $previous = collect($previousPermissionIds)->map(fn ($id) => (int) $id)->unique();
-        $current = collect($permissionIds)->map(fn ($id) => (int) $id)->unique();
-        $added = $current->diff($previous);
-        $removed = $previous->diff($current);
-        $userIds = $role->users()->pluck('users.id');
-
-        if ($userIds->isEmpty()) {
-            return;
-        }
-
-        if ($removed->isNotEmpty()) {
-            DB::table('permission_user')
-                ->whereIn('user_id', $userIds)
-                ->whereIn('permission_id', $removed)
-                ->where('is_role_default', true)
-                ->delete();
-
-            // A denial only applies while the permission is part of the role.
-            DB::table('permission_user_denials')
-                ->whereIn('user_id', $userIds)
-                ->whereIn('permission_id', $removed)
-                ->delete();
-        }
-
-        foreach ($userIds as $userId) {
-            foreach ($added as $permissionId) {
-                $isDenied = DB::table('permission_user_denials')
-                    ->where('user_id', $userId)
-                    ->where('permission_id', $permissionId)
-                    ->exists();
-                $alreadyAssigned = DB::table('permission_user')
-                    ->where('user_id', $userId)
-                    ->where('permission_id', $permissionId)
-                    ->exists();
-
-                if (! $isDenied && ! $alreadyAssigned) {
-                    DB::table('permission_user')->insert([
-                        'user_id' => $userId,
-                        'permission_id' => $permissionId,
-                        'is_role_default' => true,
-                    ]);
-                }
-            }
-        }
     }
 
     public function deleteUser(User $target, User $actor): void
@@ -145,11 +87,12 @@ class AccessControlService
         if ($target->is($actor)) {
             throw ValidationException::withMessages(['user' => 'No puedes eliminar tu propia cuenta.']);
         }
-        DB::transaction(function () use ($target): void {
+        DB::transaction(function () use ($target, $actor): void {
             if ($target->isSuperAdmin()) {
                 $this->lockSuperAdminAssignments();
                 $this->assertNotLastSuperAdmin($target);
             }
+            app(UserActivityLogger::class)->record($actor, 'eliminar', $target, ['name', 'email']);
             $target->delete();
         });
     }
@@ -160,15 +103,58 @@ class AccessControlService
         if ($target->is($actor)) {
             throw ValidationException::withMessages(['user' => 'No puedes cambiar tu propia suscripción.']);
         }
-        DB::transaction(function () use ($target, $active): void {
+        DB::transaction(function () use ($target, $active, $actor): void {
             if ($target->isSuperAdmin() && ! $active) {
                 $this->lockSuperAdminAssignments();
                 $this->assertNotLastSuperAdmin($target);
             }
             $target->forceFill(['estado_suscripcion' => $active])->save();
+            app(UserActivityLogger::class)->record($actor, 'actualizar', $target, ['estado_suscripcion']);
             if (! $active) {
                 $this->revokeSessions($target);
             }
+        });
+    }
+
+    /** Apply selected permissions to a manageable group of users as one atomic operation. */
+    public function applyPermissionsInBulk(array $userIds, array $permissionIds, string $action, User $actor): int
+    {
+        if (! in_array($action, ['add', 'remove'], true)) {
+            throw ValidationException::withMessages(['bulkAction' => 'Selecciona si deseas agregar o retirar permisos.']);
+        }
+
+        $permissionIds = collect($permissionIds)->map(fn ($id) => (int) $id)->unique()->values();
+        if (! $actor->isSuperAdmin()) {
+            $allowed = $actor->permissions()->pluck('permissions.id')->map(fn ($id) => (int) $id);
+            if ($permissionIds->diff($allowed)->isNotEmpty()) {
+                throw ValidationException::withMessages(['bulkPermissionIds' => 'No puedes asignar permisos que no tienes.']);
+            }
+        }
+
+        return DB::transaction(function () use ($userIds, $permissionIds, $action, $actor): int {
+            $users = User::query()->whereIn('id', $userIds)->get();
+            if ($users->count() !== count(array_unique($userIds))) {
+                throw ValidationException::withMessages(['bulkUserIds' => 'La selección contiene usuarios que ya no existen.']);
+            }
+
+            foreach ($users as $user) {
+                $this->assertCanManageTarget($actor, $user);
+
+                if ($action === 'add') {
+                    foreach ($permissionIds as $permissionId) {
+                        DB::table('permission_user')->updateOrInsert(
+                            ['user_id' => $user->id, 'permission_id' => $permissionId],
+                            ['is_role_default' => false]
+                        );
+                    }
+                } else {
+                    $user->permissions()->detach($permissionIds->all());
+                }
+
+                app(UserActivityLogger::class)->record($actor, 'actualizar', $user, ['permissions']);
+            }
+
+            return $users->count();
         });
     }
 

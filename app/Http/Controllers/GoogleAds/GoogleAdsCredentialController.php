@@ -59,10 +59,12 @@ class GoogleAdsCredentialController extends Controller
                 ]);
         }
 
-        $credential = DB::transaction(function () use ($request) {
+        $validated = $request->validated();
+
+        $credential = DB::transaction(function () use ($validated) {
             GoogleAdsCredential::query()->update(['is_active' => false]);
 
-            return GoogleAdsCredential::create($request->validated());
+            return GoogleAdsCredential::create($validated);
         });
 
         return redirect()
@@ -83,11 +85,19 @@ class GoogleAdsCredentialController extends Controller
     public function update(GoogleAdsCredentialRequest $request, GoogleAdsCredential $credential): RedirectResponse
     {
         $validated = $request->validated();
+        $refreshTokenWasChanged = ! empty($validated['refresh_token']);
 
         foreach (GoogleAdsCredential::SECRET_FIELDS as $field) {
             if (! array_key_exists($field, $validated) || $validated[$field] === null || $validated[$field] === '') {
                 unset($validated[$field]);
             }
+        }
+
+        if ($refreshTokenWasChanged) {
+            $validated['access_token'] = null;
+            $validated['access_token_expires_at'] = null;
+            $validated['google_analytics_access_token'] = null;
+            $validated['google_analytics_access_token_expires_at'] = null;
         }
 
         DB::transaction(function () use ($credential, $validated) {
@@ -137,7 +147,7 @@ class GoogleAdsCredentialController extends Controller
 
         if (! $refreshed) {
             return back()->withErrors([
-                'google_ads_refresh' => 'No fue posible refrescar el access token.',
+                'google_ads_refresh' => $authService->lastRefreshError() ?: 'No fue posible refrescar el access token. Revisa el Client ID, Client Secret y Refresh Token.',
             ]);
         }
 

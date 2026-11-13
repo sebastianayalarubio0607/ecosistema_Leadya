@@ -43,6 +43,26 @@ return [
             'after_commit' => false,
         ],
 
+        // Dedicated connection for report queries; shares the existing MySQL jobs table.
+        'reportes' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => 'reportes',
+            'retry_after' => 360,
+            'after_commit' => false,
+        ],
+
+        // Independent queue for Google Ads synchronization and token refresh jobs.
+        'google_ads' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => 'google-ads',
+            'retry_after' => 360,
+            'after_commit' => false,
+        ],
+
         'gohighlevel_sync' => [
             'driver' => 'database',
             'connection' => env('DB_QUEUE_CONNECTION'),

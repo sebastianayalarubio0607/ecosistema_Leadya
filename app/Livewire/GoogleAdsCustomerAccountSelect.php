@@ -40,7 +40,23 @@ class GoogleAdsCustomerAccountSelect extends Component
             return;
         }
 
-        $this->accounts = $result['accounts'] ?? [];
+        $allAccounts = $result['accounts'] ?? [];
+        $selectedManager = collect($allAccounts)->first(fn (array $account) =>
+            (string) ($account['id'] ?? '') === $this->selectedAccountId && (bool) ($account['manager'] ?? false)
+        );
+
+        // A customer must point to an advertiser account, never to the MCC itself.
+        $this->accounts = collect($allAccounts)
+            ->reject(fn (array $account) => (bool) ($account['manager'] ?? false))
+            ->values()
+            ->all();
+
+        if ($selectedManager) {
+            $selectedManager['is_fallback'] = true;
+            $this->accounts[] = $selectedManager;
+            $this->errorMessage = 'El MCC es solo la cuenta administradora. Selecciona una cuenta cliente para que los reportes consulten únicamente la cuenta asociada a este customer.';
+        }
+
         $this->ensureSelectedFallback();
         $this->loadedAt = now()->format('Y-m-d H:i');
     }

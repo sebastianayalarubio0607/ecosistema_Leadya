@@ -1,104 +1,73 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Matrix URL Pro</title>
+<x-app-layout>
+    <x-slot name="header">
+        <h1 class="text-xl font-semibold text-indigo-200">Generador de URLs</h1>
+    </x-slot>
 
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
-
-    <style>
-        .bg-leadsya-gradient {
-            background: linear-gradient(135deg, #a06bd9 0%, #6b23c8 20%, #00A99D 100%);
-        }
-
-        .glass-effect {
-            background: rgba(255, 255, 255, 0.1);
-            backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-        }
-
-        .custom-scrollbar::-webkit-scrollbar { height: 8px; width: 8px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.08); }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.35); border-radius: 4px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.5); }
-    </style>
-</head>
 @php
     $fieldLabel = function (string $label, bool $required, string $description): string {
-        $badge = $required ? '<span class="ml-1 text-rose-200">*</span>' : '';
+        $badge = $required ? '<span class="ml-1 text-rose-300">*</span>' : '';
 
-        return '<span class="inline-flex items-center gap-1">'.$label.$badge.'<span title="'.e($description).'" class="ml-1 inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-white/25 text-[10px] text-white/70">i</span></span>';
+        return '<span class="inline-flex items-center gap-1">'.$label.$badge.'<span title="'.e($description).'" aria-label="'.e($description).'" class="ml-1 inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-white/20 text-[10px] text-white/60">i</span></span>';
     };
 @endphp
-<body class="antialiased selection:bg-[#00A99D] selection:text-white">
-    <div class="min-h-screen bg-leadsya-gradient text-white">
-        <header class="sticky top-0 z-50 border-b border-white/10 bg-white/10 backdrop-blur px-6 py-4">
-            <div class="flex w-full items-center justify-between gap-4">
-                <a href="{{ url('/') }}" class="flex items-center gap-3">
-                    <x-application-logo class="block w-24 fill-current text-white" />
-                    <div>
-                        <h1 class="text-xl font-bold">Matrix Multi-URL</h1>
-                        <p class="text-xs font-medium text-white/70">Generador masivo e independiente</p>
-                    </div>
-                </a>
-
-                <div class="flex items-center gap-3">
-                    @auth
-                        <a href="{{ route('dashboard') }}"
-                           class="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-white/20">
-                            Dashboard
-                        </a>
-                    @else
-                        <a href="{{ Route::has('login') ? route('login') : url('/') }}"
-                           class="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-white/20">
-                            Iniciar sesion
-                        </a>
-                    @endauth
-
-                    <button onclick="addRow()" class="inline-flex items-center gap-2 rounded-full bg-[#00A99D] px-5 py-2.5 text-sm font-bold text-white shadow-lg transition hover:bg-[#48c3a1] active:scale-95">
-                        <span class="text-lg leading-none">+</span>
-                        Nueva Campana
-                    </button>
-                </div>
+<style>
+    @media (max-width: 767px) {
+        .url-generator-table-wrap { overflow: visible; }
+        .url-generator-table { display: block; min-width: 0 !important; }
+        .url-generator-table thead { display: none; }
+        .url-generator-table tbody { display: grid; gap: .75rem; padding: .75rem; }
+        .url-generator-table tbody tr { display: block; overflow: hidden; border: 1px solid rgb(255 255 255 / .12); border-radius: 1rem; background: rgb(2 6 23 / .4); transition: opacity .2s; }
+        .url-generator-table tbody td { display: grid; grid-template-columns: minmax(6.5rem, 34%) minmax(0, 1fr); align-items: center; gap: .75rem; border: 0; border-bottom: 1px solid rgb(255 255 255 / .08); padding: .75rem; }
+        .url-generator-table tbody td::before { content: attr(data-label); color: rgb(255 255 255 / .55); font-size: .7rem; font-weight: 600; }
+        .url-generator-table tbody td:last-child { display: flex; justify-content: flex-end; border: 0; padding: .5rem .75rem; }
+        .url-generator-table tbody td:last-child::before { content: none; }
+        .url-generator-table tbody td[data-label="Resultados"] { align-items: start; }
+        .url-generator-table tbody td[data-label="Resultados"] > div { min-width: 0; }
+        .url-generator-table .result-group { flex-wrap: wrap; }
+        .url-generator-table .result-group input { min-width: 0; }
+    }
+</style>
+<div class="min-w-0 flex-1 px-4 py-5 sm:px-6">
+    <section class="mx-auto max-w-[1800px] space-y-4">
+        <div class="flex flex-col gap-4 rounded-2xl border border-white/10 bg-zinc-950/25 p-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <div>
+                <h2 class="text-lg font-semibold text-white">Generación masiva</h2>
+                <p class="mt-1 text-sm text-white/60">Completa los datos de cada campaña. La URL y el nombre se generan automáticamente.</p>
             </div>
-        </header>
+            <button type="button" onclick="addRow()" class="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-300 focus:ring-offset-2 focus:ring-offset-slate-950">
+                <span aria-hidden="true" class="text-lg leading-none">+</span>
+                Agregar campaña
+            </button>
+        </div>
 
-        <main class="w-full ">
-            <div class="glass-effect  p-5 shadow-2xl">
-                <div class="mb-5 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-                    <div>
-                        <h2 class="text-2xl font-extrabold">Generador de URLs</h2>
-                        <p class="text-sm text-white/75">Completa los campos requeridos y copia la URL generada.</p>
-                    </div>
-                    <div class="flex flex-wrap gap-2 text-xs text-white/70">
-                        <span class="rounded-full border border-oreande/15 bg-white/10 px-3 py-1">* Requerido</span>
-                        <span class="rounded-full border border-white/15 bg-white/10 px-3 py-1">Opcional segun source</span>
-                    </div>
-                </div>
-
-                    <table class="w-full min-w-[1860px] border-collapse ">
-                        <thead>
-                            <tr class="bg-slate-950/60 text-left text-[11px] font-bold uppercase tracking-[0.1em] text-white/70">
-                                <th class="p-4 w-[320px]">Base URL <span class="text-rose-200">*</span></th>
-                                <th class="p-4 w-[150px]">{!! $fieldLabel('Source', true, 'Es la parte fundamental: de aqui se desprenden configuraciones de tracking y funcionalidades de LQ.') !!}</th>
-                                <th class="p-4 w-[150px]">{!! $fieldLabel('Origen', true, 'Se habilita despues de seleccionar Source y muestra solo origenes activos de ese Source.') !!}</th>
-                                <th class="p-4 w-[150px]">{!! $fieldLabel('tipo', true, 'Se habilita despues de seleccionar Origen y muestra solo plataformas activas del Source seleccionado.') !!}</th>
-                                <th class="p-4 w-[150px]">{!! $fieldLabel('Site Link', false, 'Opcional cuando el Source seleccionado es Google. No aplica para Meta.') !!}</th>
-                                <th class="p-4 w-[150px]">{!! $fieldLabel('Geo', true, 'Catalogo activo de ubicaciones o mercados.') !!}</th>
-                                <th class="p-4 w-[150px]">{!! $fieldLabel('Idioma', false, 'Catalogo activo de idiomas. No bloquea la generacion de la URL.') !!}</th>
-                                <th class="p-4 w-[150px]">{!! $fieldLabel('Campaign Objective', false, 'Catalogo activo de objetivos de campana. No bloquea la generacion de la URL.') !!}</th>
-                                <th class="p-4 min-w-[320px] border-l border-white/10 bg-slate-950/70">Resultados</th>
-                                <th class="p-4 w-[44px]"></th>
-                            </tr>
-                        </thead>
-                        <tbody id="matrixBody" class="divide-y divide-white/10 bg-slate-950/20"></tbody>
-                    </table>
-                </div>
+        <div class="rounded-2xl border border-white/10 bg-zinc-950/25 shadow-xl backdrop-blur">
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-white/10 px-4 py-3 text-xs text-white/60 sm:px-5">
+                <span><span class="text-rose-300">*</span> Campo requerido</span>
+                <span>Los campos opcionales se pueden dejar vacíos</span>
+                <span class="sm:ml-auto">En móvil, cada campaña se muestra como una tarjeta</span>
             </div>
-        </main>
-    </div>
-
+            <div class="url-generator-table-wrap overflow-x-auto">
+                <table class="url-generator-table w-full min-w-[1700px] border-collapse text-left">
+                    <thead>
+                        <tr class="bg-slate-950/50 text-[11px] font-semibold uppercase tracking-wide text-white/60">
+                            <th class="w-[280px] px-4 py-3">URL base <span class="text-rose-300">*</span></th>
+                            <th class="w-[150px] px-3 py-3">{!! $fieldLabel('Source', true, 'Define la fuente y las opciones de seguimiento disponibles.') !!}</th>
+                            <th class="w-[150px] px-3 py-3">{!! $fieldLabel('Origen', true, 'Se habilita al seleccionar una fuente y muestra sus orígenes activos.') !!}</th>
+                            <th class="w-[150px] px-3 py-3">{!! $fieldLabel('Plataforma', true, 'Se habilita al seleccionar un origen y muestra las plataformas activas.') !!}</th>
+                            <th class="w-[150px] px-3 py-3">{!! $fieldLabel('Site link', false, 'Opcional para Google; no aplica para Meta.') !!}</th>
+                            <th class="w-[140px] px-3 py-3">{!! $fieldLabel('Geo', true, 'Ubicación o mercado de la campaña.') !!}</th>
+                            <th class="w-[140px] px-3 py-3">{!! $fieldLabel('Idioma', false, 'Idioma asociado a la campaña.') !!}</th>
+                            <th class="w-[180px] px-3 py-3">{!! $fieldLabel('Objetivo', false, 'Objetivo de la campaña.') !!}</th>
+                            <th class="min-w-[320px] border-l border-white/10 px-3 py-3">Resultados</th>
+                            <th class="w-12 px-2 py-3"><span class="sr-only">Acciones</span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="matrixBody" class="divide-y divide-white/10"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</div>
     <script>
         const optionsData = @json($options);
         const googleSourceIds = new Set(@json($googleSourceIds ?? []));
@@ -108,35 +77,36 @@
             const id = Date.now();
             const row = document.createElement('tr');
             row.id = `row-${id}`;
-            row.className = 'transition hover:bg-white/5';
+            row.className = 'transition hover:bg-white/[0.03]';
 
             row.innerHTML = `
-                <td class="p-3">
+                <td data-label="URL base" class="px-4 py-3">
                     <input type="text" placeholder="https://ejemplo.com"
-                        class="base-url w-full rounded-xl border border-white/10 bg-slate-950/50 p-2 text-xs text-white placeholder-white/35 outline-none focus:border-[#00A99D]"
+                        aria-label="URL base de la campaña"
+                        class="base-url w-full rounded-lg border border-white/10 bg-slate-950/50 p-2.5 text-xs text-white placeholder-white/35 outline-none transition focus:border-teal-400 focus:ring-1 focus:ring-teal-400"
                         oninput="updateResults(${id})">
                 </td>
-                <td class="p-3">${createObjectSelect('source', optionsData.source, id, false, 'Seleccionar source')}</td>
-                <td class="p-3">${createObjectSelect('origin', [], id, true, 'Selecciona source')}</td>
-                <td class="p-3">${createObjectSelect('platform', [], id, true, 'Selecciona origen')}</td>
-                <td class="p-3">${createObjectSelect('site_link', [], id, true, 'Selecciona source')}</td>
-                <td class="p-3">${createKeyValueSelect('geo', optionsData.geo, id, false, 'Seleccionar geo')}</td>
-                <td class="p-3">${createKeyValueSelect('language', optionsData.language, id, false, 'Opcional')}</td>
-                <td class="p-3">${createKeyValueSelect('campaign_objective', optionsData.campaign_objective, id, false, 'Opcional')}</td>
-                <td class="border-l border-white/10 bg-slate-950/30 p-3">
+                <td data-label="Source" class="px-3 py-3">${createObjectSelect('source', optionsData.source, id, false, 'Seleccionar source')}</td>
+                <td data-label="Origen" class="px-3 py-3">${createObjectSelect('origin', [], id, true, 'Selecciona source')}</td>
+                <td data-label="Plataforma" class="px-3 py-3">${createObjectSelect('platform', [], id, true, 'Selecciona origen')}</td>
+                <td data-label="Site link" class="px-3 py-3">${createObjectSelect('site_link', [], id, true, 'Selecciona source')}</td>
+                <td data-label="Geo" class="px-3 py-3">${createKeyValueSelect('geo', optionsData.geo, id, false, 'Seleccionar geo')}</td>
+                <td data-label="Idioma" class="px-3 py-3">${createKeyValueSelect('language', optionsData.language, id, false, 'Opcional')}</td>
+                <td data-label="Objetivo" class="px-3 py-3">${createKeyValueSelect('campaign_objective', optionsData.campaign_objective, id, false, 'Opcional')}</td>
+                <td data-label="Resultados" class="border-l border-white/10 bg-slate-950/20 px-3 py-3">
                     <div class="space-y-2">
-                        <div class="flex items-center gap-2">
-                            <input type="text" readonly class="result-url w-full rounded-lg border border-white/10 bg-white/10 p-2 text-[10px] text-white/75 placeholder-white/35" placeholder="Esperando datos...">
-                            <button onclick="copyToClipboard(this)" class="shrink-0 rounded-lg bg-[#00A99D]/20 px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-white transition hover:bg-[#00A99D]">Copiar</button>
+                        <div class="result-group flex items-center gap-2">
+                            <input type="text" readonly aria-label="URL generada" class="result-url w-full rounded-lg border border-white/10 bg-white/5 p-2.5 text-xs text-white/80 placeholder-white/35" placeholder="Completa los campos requeridos">
+                            <button type="button" onclick="copyToClipboard(this)" class="shrink-0 rounded-lg bg-teal-600/20 px-3 py-2.5 text-[10px] font-semibold text-teal-100 transition hover:bg-teal-600/40">Copiar URL</button>
                         </div>
-                        <div class="flex items-center gap-2">
-                            <input type="text" readonly class="result-title w-full rounded-lg border border-white/10 bg-white/10 p-2 text-[10px] font-semibold text-white placeholder-white/35" placeholder="Titulo...">
-                            <button onclick="copyToClipboard(this)" class="shrink-0 rounded-lg bg-white/10 px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-white transition hover:bg-white/20">Copiar</button>
+                        <div class="result-group flex items-center gap-2">
+                            <input type="text" readonly aria-label="Nombre de campaña" class="result-title w-full rounded-lg border border-white/10 bg-white/5 p-2.5 text-xs font-medium text-white/75 placeholder-white/35" placeholder="Nombre de campaña">
+                            <button type="button" onclick="copyToClipboard(this)" class="shrink-0 rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 text-[10px] font-semibold text-white/75 transition hover:bg-white/10">Copiar nombre</button>
                         </div>
                     </div>
                 </td>
-                <td class="p-3 text-center">
-                    <button onclick="removeRow(${id})" class="rounded-full p-2 text-white/40 transition hover:bg-rose-500/20 hover:text-rose-100" title="Eliminar fila">
+                <td data-label="Acciones" class="px-2 py-3 text-center">
+                    <button type="button" onclick="removeRow(${id})" class="rounded-lg p-2 text-white/45 transition hover:bg-rose-500/15 hover:text-rose-200 focus:outline-none focus:ring-2 focus:ring-rose-300" title="Eliminar campaña" aria-label="Eliminar campaña">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                         </svg>
@@ -149,7 +119,7 @@
 
         function createObjectSelect(name, data, id, disabled, placeholder) {
             const disabledAttr = disabled ? 'disabled' : '';
-            let html = `<select onchange="handleSelectChange(${id}, '${name}')" class="select-${name} w-full rounded-xl border border-white/10 bg-slate-950/50 p-2 text-xs text-white outline-none focus:border-[#00A99D] disabled:cursor-not-allowed disabled:opacity-45" ${disabledAttr}>`;
+            let html = `<select onchange="handleSelectChange(${id}, '${name}')" class="select-${name} w-full rounded-lg border border-white/10 bg-slate-950/50 p-2.5 text-xs text-white outline-none transition focus:border-teal-400 focus:ring-1 focus:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-45" ${disabledAttr}>`;
             html += `<option value="">${escapeHtml(placeholder)}</option>`;
 
             data.forEach((item) => {
@@ -161,7 +131,7 @@
 
         function createKeyValueSelect(name, data, id, disabled, placeholder) {
             const disabledAttr = disabled ? 'disabled' : '';
-            let html = `<select onchange="updateResults(${id})" class="select-${name} w-full rounded-xl border border-white/10 bg-slate-950/50 p-2 text-xs text-white outline-none focus:border-[#00A99D] disabled:cursor-not-allowed disabled:opacity-45" ${disabledAttr}>`;
+            let html = `<select onchange="updateResults(${id})" class="select-${name} w-full rounded-lg border border-white/10 bg-slate-950/50 p-2.5 text-xs text-white outline-none transition focus:border-teal-400 focus:ring-1 focus:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-45" ${disabledAttr}>`;
             html += `<option value="">${escapeHtml(placeholder)}</option>`;
 
             Object.entries(data).forEach(([code, label]) => {
@@ -344,7 +314,15 @@
                 .replace(/'/g, '&#039;');
         }
 
-        window.onload = addRow;
+        function ensureCampaignRow() {
+            const tbody = document.getElementById('matrixBody');
+
+            if (tbody && tbody.children.length === 0) {
+                addRow();
+            }
+        }
+
+        ensureCampaignRow();
+        document.addEventListener('livewire:navigated', ensureCampaignRow);
     </script>
-</body>
-</html>
+</x-app-layout>

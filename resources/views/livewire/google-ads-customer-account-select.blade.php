@@ -46,6 +46,7 @@
             @foreach($accounts as $account)
                 <option value="{{ $account['id'] }}">
                     {{ $account['descriptive_name'] ?: 'Sin nombre' }} - {{ $account['id'] }}
+                        @if(!empty($account['manager'])) (MCC: no usar como cuenta del cliente) @endif
                     @if(!empty($account['currency_code']))
                         ({{ $account['currency_code'] }})
                     @endif

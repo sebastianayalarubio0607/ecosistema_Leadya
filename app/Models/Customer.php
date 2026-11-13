@@ -143,6 +143,31 @@ public function googleAdsAds(): HasMany
     return $this->hasMany(GoogleAdsAd::class, 'customer_id');
 }
 
+public function googleAnalyticsProperties(): BelongsToMany
+{
+    return $this->belongsToMany(
+        GoogleAnalyticsProperty::class,
+        'customer_google_analytics_property',
+        'customer_id',
+        'google_analytics_property_id'
+    )->withTimestamps();
+}
+
+public function googleTagManagerContainers(): BelongsToMany
+{
+    return $this->belongsToMany(
+        GoogleTagManagerContainer::class,
+        'customer_google_tag_manager_container',
+        'customer_id',
+        'google_tag_manager_container_id'
+    )->withTimestamps();
+}
+
+public function monthlyBudgets(): HasMany
+{
+    return $this->hasMany(MonthlyBudget::class, 'customer_id');
+}
+
 public function actionHistories(): HasMany
 {
     return $this->hasMany(CustomerActionHistory::class, 'customer_id');
