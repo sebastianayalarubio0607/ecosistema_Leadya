@@ -69,6 +69,8 @@ Route::post('logout', function (Logout $logout) {
 
 Route::middleware(['auth', 'app.access', 'permission'])->group(function () {
 
+    require __DIR__.'/advertising.php';
+
     Route::get('reportes', TrafficPageReport::class)->name('reportes.index');
     Route::get('reportes/inversion/general', BudgetInvestmentReport::class)->defaults('type', 'general')->name('reportes.inversion.general');
     Route::get('reportes/inversion/cliente', BudgetInvestmentReport::class)->defaults('type', 'cliente')->name('reportes.inversion.cliente');

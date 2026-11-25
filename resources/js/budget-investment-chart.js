@@ -79,7 +79,10 @@ function renderHistory(element, instance) {
         const date = new Date(`${month}-01T12:00:00`);
         return new Intl.DateTimeFormat('es-CO', { month: 'short', year: '2-digit' }).format(date);
     });
-    const formatMoney = (value) => Number(value || 0).toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const formatter = element.hasAttribute('data-whole-amounts')
+        ? new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0, useGrouping: 'always' })
+        : new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
+    const formatMoney = (value) => formatter.format(Number(value || 0));
 
     instance.setOption({
         color: ['#5b7cfa', '#a8d82b'],

@@ -158,6 +158,61 @@ class AccessControlService
         });
     }
 
+    /** Add or remove selected clients from a manageable group without replacing other assignments. */
+    public function applyCustomersInBulk(array $userIds, array $customerIds, string $action, User $actor): int
+    {
+        if (! in_array($action, ['add', 'remove'], true)) {
+            throw ValidationException::withMessages(['bulkCustomerAction' => 'Selecciona si deseas agregar o retirar clientes.']);
+        }
+
+        $userIds = collect($userIds)->map(fn ($id) => (int) $id)->unique()->values();
+        $customerIds = collect($customerIds)->map(fn ($id) => (int) $id)->unique()->values();
+
+        if (! $actor->isSuperAdmin()) {
+            $allowedCustomerIds = collect($actor->accessibleCustomerIds());
+            if ($customerIds->diff($allowedCustomerIds)->isNotEmpty()) {
+                throw ValidationException::withMessages(['bulkCustomerIds' => 'Solo puedes asignar clientes asociados a tu cuenta.']);
+            }
+        }
+
+        return DB::transaction(function () use ($userIds, $customerIds, $action, $actor): int {
+            $users = User::query()->whereIn('id', $userIds)->with('roles')->lockForUpdate()->get();
+            if ($users->count() !== $userIds->count()) {
+                throw ValidationException::withMessages(['bulkUserIds' => 'La selección contiene usuarios que ya no existen.']);
+            }
+
+            $affected = 0;
+            foreach ($users as $user) {
+                $this->assertCanManageTarget($actor, $user);
+
+                $currentCustomerIds = DB::table('customer_user')
+                    ->where('user_id', $user->id)
+                    ->lockForUpdate()
+                    ->pluck('customer_id')
+                    ->map(fn ($id) => (int) $id);
+                $nextCustomerIds = $action === 'add'
+                    ? $currentCustomerIds->merge($customerIds)->unique()->values()
+                    : $currentCustomerIds->diff($customerIds)->values();
+
+                if (! $user->isSuperAdmin() && $nextCustomerIds->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'bulkCustomerIds' => "La operación dejaría a {$user->name} sin clientes asociados.",
+                    ]);
+                }
+
+                if ($currentCustomerIds->sort()->values()->all() === $nextCustomerIds->sort()->values()->all()) {
+                    continue;
+                }
+
+                $user->customers()->sync($nextCustomerIds->all());
+                app(UserActivityLogger::class)->record($actor, 'actualizar', $user, ['customers']);
+                $affected++;
+            }
+
+            return $affected;
+        });
+    }
+
     public function assertCanManageTarget(User $actor, ?User $target, ?Role $newRole = null): void
     {
         if ($actor->isSuperAdmin()) {

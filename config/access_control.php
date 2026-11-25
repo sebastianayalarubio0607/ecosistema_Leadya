@@ -6,6 +6,7 @@ return [
         'leads' => ['ver', 'crear', 'actualizar', 'eliminar', 'exportar', 'cambiar_estado', 'cambiar_valor'],
         'leads_module' => ['ver', 'reprocesar_integracion', 'procesar_lote'],
         'clientes' => ['ver', 'crear', 'actualizar', 'eliminar'],
+        'gestion_publicitaria' => ['ver', 'crear', 'actualizar', 'publicar', 'activar', 'pausar', 'eliminar', 'auditoria'],
         'integraciones' => ['ver', 'crear', 'actualizar', 'eliminar', 'sincronizar', 'autorizar'],
         'meta' => ['ver', 'crear', 'actualizar', 'eliminar', 'sincronizar', 'reintentar', 'revelar'],
         'meta_ad_accounts' => ['ver', 'crear', 'actualizar', 'eliminar', 'sincronizar', 'reintentar', 'revelar'],

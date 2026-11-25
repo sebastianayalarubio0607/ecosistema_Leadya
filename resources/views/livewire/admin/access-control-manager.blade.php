@@ -193,6 +193,43 @@
                     </button>
                 </form>
             </section>
+
+            @if ($actor?->hasPermission('leadsya.usuarios.asignar_clientes'))
+                <section class="rounded-2xl border border-white/10 bg-zinc-950/25 p-5 backdrop-blur xl:col-start-2">
+                    <h2 class="text-lg font-semibold">Agregar o retirar clientes</h2>
+                    <p class="mt-1 text-xs text-white/55">Asigna los clientes seleccionados a todos los usuarios marcados o retíralos. Solo aparecerán clientes dentro de tu alcance.</p>
+                    <form wire:submit="applyBulkCustomers" class="mt-4 space-y-4">
+                        <label class="block text-sm">Operación
+                            <select wire:model="bulkCustomerAction" class="mt-1 w-full rounded-xl border-white/10 bg-slate-900/70 text-white focus:border-teal-300 focus:ring-teal-300">
+                                <option value="add">Agregar los clientes seleccionados</option>
+                                <option value="remove">Retirar los clientes seleccionados</option>
+                            </select>
+                        </label>
+                        @error('bulkCustomerAction')<p class="text-xs text-rose-200">{{ $message }}</p>@enderror
+
+                        <fieldset>
+                            <legend class="mb-2 text-sm font-medium">Clientes disponibles</legend>
+                            <div class="max-h-72 space-y-1 overflow-auto rounded-xl border border-white/10 p-3">
+                                @forelse ($customers as $customer)
+                                    <label wire:key="bulk-customer-{{ $customer->id }}" class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm text-white/80 hover:bg-white/[.07]">
+                                        <input wire:model="bulkCustomerIds" type="checkbox" value="{{ $customer->id }}" class="rounded border-white/30 bg-white/10 text-teal-400">
+                                        <span>{{ $customer->name }}</span>
+                                    </label>
+                                @empty
+                                    <p class="p-2 text-sm text-white/50">No tienes clientes disponibles para asignar.</p>
+                                @endforelse
+                            </div>
+                            @error('bulkCustomerIds')<p class="mt-2 text-xs text-rose-200">{{ $message }}</p>@enderror
+                            @error('bulkCustomerIds.*')<p class="mt-2 text-xs text-rose-200">{{ $message }}</p>@enderror
+                        </fieldset>
+                        <p class="text-xs text-white/45">Se requiere al menos un cliente asociado para cada usuario regular. La operación no modifica sus roles ni permisos.</p>
+                        <button type="submit" class="rounded-xl bg-teal-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-teal-400 disabled:opacity-50" wire:loading.attr="disabled" wire:target="applyBulkCustomers">
+                            <span wire:loading.remove wire:target="applyBulkCustomers">Aplicar clientes a usuarios seleccionados</span>
+                            <span wire:loading wire:target="applyBulkCustomers">Aplicando…</span>
+                        </button>
+                    </form>
+                </section>
+            @endif
         </div>
     @endif
 </div>

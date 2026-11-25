@@ -40,7 +40,7 @@ class AccessControlSeeder extends Seeder
                 // New budget and investment-report permissions are granted only to
                 // super administrators automatically; other roles are assigned manually.
                 $rolePermissions = Permission::query()->when($role->slug !== 'super_administrador', fn ($query) => $query->whereNotIn('resource', [
-                    'presupuestos', 'reportes_inversion_general', 'reportes_inversion_cliente', 'reportes_google_ads', 'reportes_meta_ads',
+                    'presupuestos', 'reportes_inversion_general', 'reportes_inversion_cliente', 'reportes_google_ads', 'reportes_meta_ads', 'gestion_publicitaria',
                 ]))->pluck('id')->all();
                 $defaults = $rolePermissions;
                 $role->permissions()->sync($defaults);
@@ -51,7 +51,7 @@ class AccessControlSeeder extends Seeder
                         'usuarios', 'roles', 'permisos',
                         'google_ads_analytics_assets',
                         'meta_ad_account_subscription_jobs', 'meta_whatsapp_subscription_jobs', 'meta_page_subscription_jobs',
-                        'presupuestos', 'reportes_inversion_general', 'reportes_inversion_cliente', 'reportes_google_ads', 'reportes_meta_ads',
+                        'presupuestos', 'reportes_inversion_general', 'reportes_inversion_cliente', 'reportes_google_ads', 'reportes_meta_ads', 'gestion_publicitaria',
                     ])
                     ->pluck('id')->all());
             } else {

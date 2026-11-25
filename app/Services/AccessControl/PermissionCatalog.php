@@ -34,6 +34,7 @@ class PermissionCatalog
             'customers.index' => 'leadsya.clientes.ver',
             'meta.index' => 'leadsya.meta.ver',
             'google-ads.index' => 'leadsya.google_ads.ver',
+            'advertising.index' => 'leadsya.gestion_publicitaria.ver',
             'reportes.index' => 'leadsya.reportes.ver',
             'presupuestos.index' => 'leadsya.presupuestos.ver',
             'integrations.index' => 'leadsya.integraciones.ver',
@@ -66,6 +67,20 @@ class PermissionCatalog
     {
         if (! $routeName) {
             return null;
+        }
+        if (str_starts_with($routeName, 'advertising.')) {
+            $action = match ($routeName) {
+                'advertising.index', 'advertising.show', 'advertising.alerts', 'advertising.alert-read', 'advertising.external' => 'ver',
+                'advertising.create', 'advertising.store' => 'crear',
+                'advertising.edit', 'advertising.update' => 'actualizar',
+                'advertising.activate' => 'activar',
+                'advertising.pause' => 'pausar',
+                'advertising.remove' => 'eliminar',
+                'advertising.audit' => 'auditoria',
+                default => null,
+            };
+
+            return $action === null ? null : self::PREFIX.'.gestion_publicitaria.'.$action;
         }
         if (str_starts_with($routeName, 'reportes.inversion.cliente')) {
             return self::PREFIX.'.reportes_inversion_cliente.'.(str_contains($routeName, 'pdf') ? 'descargar_pdf' : 'ver');

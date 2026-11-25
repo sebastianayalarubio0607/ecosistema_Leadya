@@ -10,6 +10,7 @@ use App\Models\Source;
 use App\Http\Services\Reports\BudgetInvestmentReportService;
 use App\Jobs\BuildBudgetInvestmentReportJob;
 use App\Services\AccessControl\PermissionCatalog;
+use App\Services\MonthlyEntityBudgets;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -134,7 +135,7 @@ class MonthlyBudgets extends Component
             $this->addError('amount', 'Configura primero la moneda predeterminada del cliente.');
             return;
         }
-        $date = Carbon::createFromFormat('Y-m', $this->month)->startOfMonth()->toDateString();
+        $date = Carbon::createFromFormat('!Y-m', $this->month)->startOfMonth()->toDateString();
         if (Carbon::parse($date)->lt(now()->startOfMonth())) {
             $this->checkPermission('modificar_meses_anteriores');
         }
@@ -148,14 +149,17 @@ class MonthlyBudgets extends Component
             return;
         }
 
+        $budgetCustomerId = $existing->customer_id ?? $customer->id;
         try {
-            DB::transaction(function () use ($customer, $currency, $date, $user): void {
+            DB::transaction(function () use ($customer, $currency, $date, $user, $budgetCustomerId): void {
+                Customer::query()->whereKey($budgetCustomerId)->lockForUpdate()->firstOrFail();
                 $budget = $this->editingId ? $this->findAccessibleBudget($this->editingId) : null;
                 $old = $budget?->only(['customer_id', 'platform', 'budget_month', 'amount', 'currency_code']);
                 $budget ??= new MonthlyBudget();
                 $savedCustomerId = $budget->exists ? $budget->customer_id : $customer->id;
                 $savedPlatform = $budget->exists ? $budget->platform : $this->platform;
                 $savedMonth = $budget->exists ? $budget->budget_month->toDateString() : $date;
+                MonthlyEntityBudgets::assertPlatformLimit($savedCustomerId, $savedPlatform, $savedMonth, (int) round((float) $this->amount * 100), 'amount');
                 $budget->fill([
                     'customer_id' => $savedCustomerId, 'platform' => $savedPlatform, 'budget_month' => $savedMonth,
                     'amount' => $this->amount, 'currency_code' => $budget->exists ? $budget->currency_code : $currency,
@@ -274,7 +278,7 @@ class MonthlyBudgets extends Component
             return;
         }
 
-        $from = Carbon::createFromFormat('Y-m', $this->filterMonth)->startOfMonth();
+        $from = Carbon::createFromFormat('!Y-m', $this->filterMonth)->startOfMonth();
         $to = $from->copy()->endOfMonth()->min(now()->subDay()->startOfDay());
         if ($to->lt($from)) {
             $this->investmentState = 'no_spend_yet';

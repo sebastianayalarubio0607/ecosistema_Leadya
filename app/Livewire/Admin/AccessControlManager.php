@@ -40,6 +40,8 @@ class AccessControlManager extends Component
     public array $bulkUserIds = [];
     public array $bulkPermissionIds = [];
     public string $bulkAction = 'add';
+    public array $bulkCustomerIds = [];
+    public string $bulkCustomerAction = 'add';
     public string $permissionName = '';
     public string $permissionModule = 'leadsya';
     public string $permissionResource = '';
@@ -72,6 +74,9 @@ class AccessControlManager extends Component
                 'permissions' => Permission::query()
                     ->when(! auth()->user()->isSuperAdmin(), fn ($query) => $query->whereIn('id', auth()->user()->permissions()->select('permissions.id')))
                     ->orderBy('resource')->orderBy('action')->get(),
+                'customers' => Customer::query()
+                    ->whereKey(auth()->user()->accessibleCustomerIds())
+                    ->orderBy('name')->get(['id', 'name']),
             ],
             default => ['permissions' => Permission::query()->orderBy('resource')->orderBy('action')->when($this->search !== '', fn ($query) => $query->where('name', 'like', '%'.$this->search.'%'))->paginate(30)],
         };
@@ -199,6 +204,31 @@ class AccessControlManager extends Component
             : "Permisos retirados a {$affected} usuario(s).";
         $this->reset('bulkUserIds', 'bulkPermissionIds');
         $this->bulkAction = 'add';
+    }
+
+    public function applyBulkCustomers(): void
+    {
+        $this->authorizeAction('usuarios', 'asignar_clientes');
+        $this->validate([
+            'bulkUserIds' => ['required', 'array', 'min:1', 'max:250'],
+            'bulkUserIds.*' => ['integer', 'distinct', 'exists:users,id'],
+            'bulkCustomerIds' => ['required', 'array', 'min:1', 'max:500'],
+            'bulkCustomerIds.*' => ['integer', 'distinct', 'exists:customers,id'],
+            'bulkCustomerAction' => ['required', Rule::in(['add', 'remove'])],
+        ]);
+
+        $affected = app(AccessControlService::class)->applyCustomersInBulk(
+            $this->bulkUserIds,
+            $this->bulkCustomerIds,
+            $this->bulkCustomerAction,
+            auth()->user()
+        );
+
+        $this->notice = $this->bulkCustomerAction === 'add'
+            ? "Clientes asignados a {$affected} usuario(s)."
+            : "Clientes retirados de {$affected} usuario(s).";
+        $this->reset('bulkCustomerIds');
+        $this->bulkCustomerAction = 'add';
     }
 
     public function closeModal(): void

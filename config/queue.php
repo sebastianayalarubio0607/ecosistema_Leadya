@@ -63,6 +63,15 @@ return [
             'after_commit' => false,
         ],
 
+        'advertising' => [
+            'driver' => 'database',
+            'connection' => null,
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => 'advertising',
+            'retry_after' => 300,
+            'after_commit' => true,
+        ],
+
         'gohighlevel_sync' => [
             'driver' => 'database',
             'connection' => env('DB_QUEUE_CONNECTION'),

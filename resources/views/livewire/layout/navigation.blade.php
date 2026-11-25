@@ -53,6 +53,12 @@ new class extends Component {};
             'icon' => 'google-ads-logo',
         ],
         [
+            'label' => 'Gestión publicitaria',
+            'route' => 'advertising.index',
+            'active' => ['advertising.*'],
+            'icon' => 'ad-accounts',
+        ],
+        [
             'label' => 'Reportes',
             'route' => 'reportes.index',
             'active' => ['reportes.*'],

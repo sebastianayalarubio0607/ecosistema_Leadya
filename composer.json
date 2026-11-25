@@ -56,7 +56,7 @@
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "npx concurrently -c \"#93c5fd,#c4b5fd,#a78bfa,#fb7185,#fdba74,#34d399\" \"php artisan serve\" \"php artisan queue:listen --queue=tracking,default --tries=1\" \"php artisan queue:listen google_ads --queue=google-ads --tries=2 --timeout=300\" \"php artisan queue:listen reportes --queue=reportes --tries=3 --timeout=300\" \"php artisan pail --timeout=0\" \"npm run dev\" --names=server,queue-tracking,queue-google-ads,queue-reportes,logs,vite"
+            "npx concurrently -c \"#93c5fd,#c4b5fd,#a78bfa,#fb7185,#f9a8d4,#fdba74,#34d399\" \"php artisan serve\" \"php artisan queue:listen --queue=tracking,default --tries=1\" \"php artisan queue:listen google_ads --queue=google-ads --tries=2 --timeout=300\" \"php artisan queue:listen reportes --queue=reportes --tries=3 --timeout=300\" \"php artisan queue:work advertising --queue=advertising --timeout=180\" \"php artisan pail --timeout=0\" \"npm run dev\" --names=server,queue-tracking,queue-google-ads,queue-reportes,queue-advertising,logs,vite"
         ]
     },
     "extra": {
