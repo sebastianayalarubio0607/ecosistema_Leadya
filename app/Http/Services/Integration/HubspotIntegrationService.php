@@ -7,6 +7,7 @@ use App\Http\Services\Lead\LeadCrmStateProgressionService;
 use App\Models\CrmState;
 use App\Models\Integration;
 use App\Models\Lead;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -36,7 +37,6 @@ class HubspotIntegrationService
         ]);
 
         $contactId = $this->findContactIdByEmail($lead, $integration, $token, $searchUrl);
-        $response = null;
 
         if ($contactId === null) {
             $response = $this->createContact($lead, $integration, $token, $createLeadUrl);
@@ -51,6 +51,11 @@ class HubspotIntegrationService
 
             if ($contactId === null) {
                 throw new RuntimeException('HubSpot creo el contacto pero no devolvio id. Body: ' . $response->body());
+            }
+        } else {
+            $updateResponse = $this->updateContact($lead, $integration, $token, $createLeadUrl . '/' . $contactId);
+            if ($updateResponse !== null && !$updateResponse->successful()) {
+                return $updateResponse;
             }
         }
 
@@ -96,10 +101,19 @@ class HubspotIntegrationService
 
     private function findContactIdByEmail(Lead $lead, Integration $integration, string $token, string $url): ?string
     {
+        $email = trim((string) $lead->email);
+        if ($email === '') {
+            throw new RuntimeException('Se necesita el correo del lead para identificar el contacto en HubSpot.');
+        }
+
         $payload = [
-            'query' => $lead->email,
-            'properties' => ['firstname', 'lastname', 'email', 'phone', 'mobilephone'],
-            'limit' => 5,
+            'filterGroups' => [['filters' => [[
+                'propertyName' => 'email',
+                'operator' => 'EQ',
+                'value' => $email,
+            ]]]],
+            'properties' => ['email'],
+            'limit' => 1,
         ];
 
         Log::info('HUBSPOT SEARCH URL', ['url' => $url]);
@@ -124,13 +138,18 @@ class HubspotIntegrationService
             throw new RuntimeException('No se pudo consultar contacto en HubSpot: ' . $response->body());
         }
 
-        $contactId = $response->json('results.0.id');
-
-        if ($contactId !== null) {
-            $this->storeCrmId($lead, $integration, $contactId);
+        $results = $response->json('results');
+        if ($results === []) {
+            return null;
         }
 
-        return $contactId !== null ? (string) $contactId : null;
+        $contactId = data_get($results, '0.id');
+        $matchedEmail = (string) data_get($results, '0.properties.email');
+        if (blank($contactId) || strcasecmp($matchedEmail, $email) !== 0) {
+            throw new RuntimeException('HubSpot no devolvió un contacto identificable con el correo solicitado.');
+        }
+
+        return (string) $contactId;
     }
 
     private function createContact(Lead $lead, Integration $integration, string $token, string $url)
@@ -151,6 +170,35 @@ class HubspotIntegrationService
         Log::info('HUBSPOT CREATE CONTACT RESPONSE', [
             'status' => $response->status(),
             'body' => $response->body(),
+        ]);
+
+        return $response;
+    }
+
+    private function updateContact(Lead $lead, Integration $integration, string $token, string $url): ?Response
+    {
+        $payload = $this->buildContactPayload($lead, $integration);
+        $properties = $payload['properties'] ?? null;
+        if (!is_array($properties)) {
+            throw new RuntimeException('El Body contacto debe incluir el objeto properties para actualizar en HubSpot.');
+        }
+
+        unset($properties['email']);
+        $properties = array_filter($properties, 'filled');
+        if ($properties === []) {
+            return null;
+        }
+
+        $response = Http::acceptJson()
+            ->asJson()
+            ->withToken($token)
+            ->patch($url, ['properties' => $properties]);
+
+        Log::info('HUBSPOT UPDATE CONTACT RESPONSE', [
+            'lead_id' => $lead->id,
+            'request_step' => 'update_contact',
+            'properties' => array_keys($properties),
+            'status' => $response->status(),
         ]);
 
         return $response;

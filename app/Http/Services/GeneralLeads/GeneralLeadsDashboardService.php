@@ -204,6 +204,7 @@ class GeneralLeadsDashboardService
     private function listQuery(Request $request, GeneralLeadsFilters $filters)
     {
         $query = $this->leads->base($filters)
+            ->searchContact((string) $request->input('search'))
             ->with([
                 'customer:id,name',
                 'integration:id,name',
@@ -236,19 +237,6 @@ class GeneralLeadsDashboardService
         if ($request->filled('integration_status')) {
             $integrationStatus = (string) $request->input('integration_status');
             $query->whereHas('leadIntegrations', fn ($deliveries) => $deliveries->where('status', $integrationStatus));
-        }
-
-        if ($request->filled('search')) {
-            $search = trim((string) $request->input('search'));
-            $query->where(function ($matches) use ($search): void {
-                if (ctype_digit($search)) {
-                    $matches->orWhere('leads.id', (int) $search);
-                }
-                $matches->orWhere('leads.name', 'like', '%'.$search.'%')
-                    ->orWhere('leads.last_name', 'like', '%'.$search.'%')
-                    ->orWhere('leads.email', 'like', '%'.$search.'%')
-                    ->orWhere('leads.phone', 'like', '%'.$search.'%');
-            });
         }
 
         $scope = (string) $request->query('scope', 'total');

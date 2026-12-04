@@ -36,7 +36,7 @@ class AiConnectorAuthenticationService
             return null;
         }
 
-        if (! $accessToken->hasScope(AiConnectorCredentialService::READ_SCOPE)) {
+        if (! array_intersect($accessToken->scopes ?? [], AiConnectorCredentialService::SCOPES)) {
             return null;
         }
 

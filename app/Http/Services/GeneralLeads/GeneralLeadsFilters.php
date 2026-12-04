@@ -33,7 +33,9 @@ class GeneralLeadsFilters
         }
 
         $requestedCustomerId = $request->integer('customer_id') ?: null;
-        $customerId = $request->user()?->customerFilter($requestedCustomerId) ?? $requestedCustomerId;
+        // Livewire builds filter requests separately from the authenticated HTTP request.
+        $user = $request->user() ?? auth('web')->user();
+        $customerId = $user?->customerFilter($requestedCustomerId) ?? $requestedCustomerId;
 
         return new self(
             customerId: $customerId,

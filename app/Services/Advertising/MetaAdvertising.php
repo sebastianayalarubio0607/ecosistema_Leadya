@@ -10,11 +10,17 @@ class MetaAdvertising
     private const RESOURCES = [
         'campaign' => ['campaigns', 'id,account_id,name,status,effective_status,objective,buying_type,daily_budget,lifetime_budget,bid_strategy,special_ad_categories,start_time,stop_time'],
         'group' => ['adsets', 'id,account_id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,bid_amount,bid_strategy,targeting,start_time,end_time,destination_type,optimization_goal,billing_event,promoted_object,attribution_spec'],
-        'ad' => ['ads', 'id,account_id,name,adset_id,campaign_id,status,effective_status,creative{id,name,object_story_spec,url_tags},tracking_specs,conversion_domain'],
+        'ad' => ['ads', 'id,account_id,name,adset_id,campaign_id,status,effective_status,creative{id,name,object_story_spec,object_story_id,url_tags},tracking_specs,conversion_domain'],
         'creative' => ['adcreatives', 'id,account_id,name,object_story_spec,object_story_id,asset_feed_spec,url_tags,body,title'],
         'form' => ['leadgen_forms', 'id,name,status,locale,questions'],
-        'image' => ['adimages', 'hash,name,status,width,height'],
+        'image' => ['adimages', 'hash,name,status,width,height,url_128'],
         'video' => ['advideos', 'id,title,description'],
+    ];
+
+    private const FORM_FIELDS = [
+        'campaign' => ',spend_cap,is_adset_budget_sharing_enabled',
+        'group' => ',daily_min_spend_target,daily_spend_cap,lifetime_min_spend_target,lifetime_spend_cap,dsa_beneficiary,dsa_payor',
+        'ad' => ',ad_schedule_start_time,ad_schedule_end_time',
     ];
 
     private const WRITABLE = [
@@ -38,9 +44,6 @@ class MetaAdvertising
 
     public function listing(AdvertisingAccount $account, string $resource, ?string $cursor, ?string $parentId = null): array
     {
-        if ($resource === 'video') {
-            return ['rows' => [], 'next' => null];
-        }
         [$edge, $fields] = self::RESOURCES[$resource];
         $owner = $resource === 'form' ? (string) $account->page?->meta_page_id : 'act_'.$account->id;
         if ($owner === '') {
@@ -59,7 +62,7 @@ class MetaAdvertising
         ];
     }
 
-    public function find(AdvertisingAccount $account, string $resource, string $id): array
+    public function find(AdvertisingAccount $account, string $resource, string $id, bool $formFields = false): array
     {
         if ($resource === 'image') {
             abort_unless(preg_match('/^[a-f0-9]{32}$/iD', $id), 404);
@@ -77,12 +80,128 @@ class MetaAdvertising
         $form = $resource === 'form';
         abort_if($form && ! $account->page, 422, 'Selecciona la página titular del formulario.');
         $fields = self::RESOURCES[$resource][1].($form ? ',page_id' : '');
+        if ($formFields) {
+            $fields .= self::FORM_FIELDS[$resource] ?? '';
+        }
         $row = $this->transport->meta($account, 'GET', $id, ['fields' => $fields], $form)['data'];
         $owner = $form ? (string) $account->page->meta_page_id : $account->id;
         $actual = (string) ($row[$form ? 'page_id' : 'account_id'] ?? '');
         abort_unless($owner === $actual && (string) ($row['id'] ?? '') === $id, 404);
 
         return $this->row($row);
+    }
+
+    public function copy(AdvertisingAccount $account, string $resource, string $source, ?string $parent, string $suffix): array
+    {
+        $payload = ['status_option' => 'PAUSED', 'rename_options' => ['rename_strategy' => 'ONLY_TOP_LEVEL_RENAME', 'rename_suffix' => $suffix]];
+        if ($resource !== 'ad') {
+            $payload['deep_copy'] = false;
+        }
+        if ($parent !== null) {
+            $payload[$resource === 'group' ? 'campaign_id' : 'adset_id'] = $parent;
+        }
+        $response = $this->transport->meta($account, 'POST', $source.'/copies', $payload);
+        $field = ['campaign' => 'copied_campaign_id', 'group' => 'copied_adset_id', 'ad' => 'copied_ad_id'][$resource];
+        $id = (string) ($response['data'][$field] ?? '');
+        if (! ctype_digit($id)) {
+            throw new AdvertisingApiException('Meta recibió la copia sin devolver el ID. Revisa la cuenta antes de repetirla.', $response['request_id'], unknown: true);
+        }
+
+        return ['id' => $id, 'request_id' => $response['request_id']];
+    }
+
+    public function instagram(AdvertisingAccount $account, string $page): array
+    {
+        $data = $this->transport->meta($account, 'GET', $page, [
+            'fields' => 'instagram_business_account{id,username},connected_instagram_account{id,username}',
+        ])['data'];
+        $result = [];
+        foreach (['instagram_business_account', 'connected_instagram_account'] as $field) {
+            $id = (string) ($data[$field]['id'] ?? '');
+            if (ctype_digit($id)) {
+                $result[$id] = $data[$field]['username'] ?? $id;
+            }
+        }
+
+        return $result;
+    }
+
+    public function verifyVideo(AdvertisingAccount $account, string $id): void
+    {
+        $cursor = null;
+        $visited = [];
+        do {
+            $page = $this->listing($account, 'video', $cursor);
+            if (in_array($id, array_column($page['rows'], 'id'), true)) {
+                return;
+            }
+            $cursor = $page['next'];
+            if ($cursor === null || isset($visited[$cursor])) {
+                break;
+            }
+            $visited[$cursor] = true;
+        } while (count($visited) < 10);
+
+        throw ValidationException::withMessages(['video' => 'El video no está disponible en la biblioteca consultada para esta cuenta.']);
+    }
+
+    public function customAudiences(AdvertisingAccount $account): array
+    {
+        $audiences = [];
+        $cursor = null;
+        $visited = [];
+        do {
+            $params = array_filter(['fields' => 'id,name', 'limit' => 100, 'after' => $cursor]);
+            $data = $this->transport->meta($account, 'GET', 'act_'.$account->id.'/customaudiences', $params)['data'];
+            foreach ($data['data'] ?? [] as $item) {
+                if (ctype_digit((string) ($item['id'] ?? '')) && filled($item['name'] ?? null)) {
+                    $audiences[$item['id']] = (string) $item['name'];
+                }
+            }
+            $cursor = data_get($data, 'paging.next') ? data_get($data, 'paging.cursors.after') : null;
+            if ($cursor === null || isset($visited[$cursor])) {
+                break;
+            }
+            $visited[$cursor] = true;
+        } while (count($visited) < 5);
+
+        asort($audiences, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return $audiences;
+    }
+
+    public function validateCampaign(AdvertisingAccount $account, array $native): void
+    {
+        $payload = $this->configuration($account, 'campaign', 'create', ['native' => $native, 'values' => []], null);
+        $this->validateMutation($account, 'act_'.$account->id.'/campaigns', $payload);
+    }
+
+    public function validateAdSet(AdvertisingAccount $account, array $native, ?string $campaignId, ?array $campaign): void
+    {
+        if ($campaignId !== null) {
+            $payload = $native + ['campaign_id' => $campaignId];
+        } else {
+            abort_unless($campaign, 422, 'Selecciona la campaña que recibirá este conjunto.');
+            $payload = $native + ['campaign_spec' => $campaign + ['status' => 'PAUSED']];
+        }
+        $this->validateReferences($account, $payload);
+        $this->validateMutation($account, 'act_'.$account->id.'/adsets', $payload + ['status' => 'PAUSED'], ($native['destination_type'] ?? null) === 'ON_AD');
+    }
+
+    public function validateAdSetUpdate(AdvertisingAccount $account, string $id, array $command, array $before): void
+    {
+        $payload = $this->configuration($account, 'group', 'update', $command, $before);
+        $this->validateMutation($account, $id, $payload);
+    }
+
+    private function validateMutation(AdvertisingAccount $account, string $path, array $payload, bool $pageToken = false): void
+    {
+        $reply = $this->transport->meta($account, 'POST', $path, $payload + [
+            'execution_options' => ['validate_only'],
+        ], pageToken: $pageToken, validateOnly: true);
+        if (($reply['data']['success'] ?? null) !== true) {
+            throw new AdvertisingApiException('Meta no confirmó la validación. Vuelve a revisar la configuración.', $reply['request_id']);
+        }
     }
 
     public function mutate(AdvertisingAccount $account, string $resource, string $action, ?string $id, array $command, ?array $before): array
@@ -98,7 +217,7 @@ class MetaAdvertising
             'remove' => ['status' => $form ? 'ARCHIVED' : 'DELETED'],
             default => $this->configuration($account, $resource, $action, $command, $before),
         };
-        $reply = $this->transport->meta($account, $method, $path, $payload, $form);
+        $reply = $this->transport->meta($account, $method, $path, $payload, $form || ($command['use_page_token'] ?? false));
         $image = $resource === 'image' ? collect($reply['data']['images'] ?? [])->first() : null;
         $resultId = (string) ($image['hash'] ?? $reply['data']['id'] ?? $reply['data']['video_id'] ?? $id);
         if ($resource === 'image' ? ! preg_match('/^[a-f0-9]{32}$/iD', $resultId) : ! ctype_digit($resultId)) {

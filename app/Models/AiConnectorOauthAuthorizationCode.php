@@ -10,6 +10,7 @@ class AiConnectorOauthAuthorizationCode extends Model
     protected $fillable = [
         'ai_connector_id',
         'user_id',
+        'delivery_customer_id',
         'code_hash',
         'redirect_uri',
         'resource',

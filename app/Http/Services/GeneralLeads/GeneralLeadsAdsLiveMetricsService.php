@@ -6,6 +6,7 @@ use App\Http\Services\GoogleAds\GoogleAdsApiClient;
 use App\Http\Services\GoogleAds\GoogleAdsAuthService;
 use App\Http\Services\Meta\MetaGraphService;
 use App\Models\Customer;
+use App\Models\GoogleAdsCredential;
 use App\Models\MetaAccessToken;
 use App\Models\MetaAdAccount;
 use App\Support\MetaAdAccountId;
@@ -46,7 +47,7 @@ class GeneralLeadsAdsLiveMetricsService
 
     private function fetchMetaRows(GeneralLeadsFilters $filters, string $section): Collection
     {
-        $token = $this->resolveMetaAccessToken();
+        $token = $this->resolveMetaAccessToken($filters->customerId);
         if (! $token) {
             Log::warning('General leads live Meta metrics skipped because no active Meta token exists.');
 
@@ -77,18 +78,23 @@ class GeneralLeadsAdsLiveMetricsService
                         continue;
                     }
 
+                    $results = $this->metaResults($item);
                     $this->mergeMetricRow($rows, $entityId, [
                         'entity_value' => $entityId,
                         'name_value' => $this->label(data_get($item, $this->metaNameField($section))),
                         'cost_value' => $this->decimal(data_get($item, 'spend')),
                         'impressions_value' => $this->integer(data_get($item, 'impressions')),
                         'clicks_value' => $this->integer(data_get($item, 'clicks')),
-                        'conversions_value' => $this->metaResults($item),
+                        'conversions_value' => $results['total'],
                         'roas_value' => $this->metaRoas($item),
                         'ad_ids' => [(string) data_get($item, 'ad_id', '')],
                         'adset_id' => (string) data_get($item, 'adset_id', ''),
                         'campaign_id' => (string) data_get($item, 'campaign_id', ''),
                     ]);
+                    foreach ($results['events'] as $type => $quantity) {
+                        $name = $type === '__meta_unspecified__' ? 'Sin desglose de Meta' : str_replace('_', ' ', $type);
+                        $this->mergeConversionEvent($rows, $entityId, (string) $type, $name, $quantity);
+                    }
                 }
             } catch (\Throwable $exception) {
                 $errors[] = $this->sanitizeErrorMessage($exception->getMessage());
@@ -149,7 +155,8 @@ class GeneralLeadsAdsLiveMetricsService
 
     private function fetchGoogleRows(GeneralLeadsFilters $filters, string $section): Collection
     {
-        $credential = $this->googleAuth->ensureValidAccessToken();
+        $credential = GoogleAdsCredential::withoutGlobalScope('assigned_customers')->where('is_active', true)->latest('id')->first();
+        $credential = $credential ? $this->googleAuth->ensureValidAccessToken($credential) : null;
         if (! $credential) {
             Log::warning('General leads live Google Ads metrics skipped because no active credential exists.');
 
@@ -325,11 +332,17 @@ class GeneralLeadsAdsLiveMetricsService
             ->keyBy('entity_value');
     }
 
-    private function resolveMetaAccessToken(): ?string
+    private function resolveMetaAccessToken(?int $customerId): ?string
     {
-        return MetaAccessToken::activeByType(MetaAccessToken::TYPE_SYSTEM_ACCESS_TOKEN)?->working_token
-            ?: MetaAccessToken::activeByType(MetaAccessToken::TYPE_USER_ACCESS_TOKEN)?->working_token
-            ?: MetaAccessToken::activeByType(MetaAccessToken::TYPE_APP_ACCESS_TOKEN)?->working_token;
+        return MetaAccessToken::withoutGlobalScope('assigned_customers')
+            ->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('purpose')->orWhere('purpose', MetaAccessToken::PURPOSE_GENERAL))
+            ->whereIn('token_type', MetaAccessToken::availableTypes())
+            ->when($customerId !== null, fn ($q) => $q->where(fn ($scope) => $scope
+                ->whereNull('customer_id')->orWhere('customer_id', $customerId)))
+            ->where(fn ($q) => $q->where('long_lived_token', '<>', '')->orWhere('short_lived_token', '<>', ''))
+            ->orderByRaw("CASE token_type WHEN 'system_access_token' THEN 1 WHEN 'user_access_token' THEN 2 ELSE 3 END")
+            ->latest('id')->first()?->working_token;
     }
 
     private function metaLevel(string $section): string
@@ -487,97 +500,61 @@ class GeneralLeadsAdsLiveMetricsService
             ->all();
     }
 
-    private function metaResults(array $item): float
+    /** @return array{total: float, events: array<string, float>} */
+    private function metaResults(array $item): array
     {
-        $results = data_get($item, 'results');
-
+        $results = $item['results'] ?? null;
         if (is_numeric($results)) {
-            return $this->decimal($results);
+            $total = (float) $results;
+            return ['total' => $total, 'events' => ['__meta_unspecified__' => $total]];
         }
 
-        if (is_array($results)) {
-            return $this->sumActionValues($results);
+        $events = [];
+        foreach (is_array($results) ? $results : $this->metaResultActions($item) as $action) {
+            $type = trim((string) ($action['indicator'] ?? $action['action_type'] ?? ''));
+            $type = Str::after($type, 'actions:') ?: '__meta_unspecified__';
+            $events[$type] = ($events[$type] ?? 0.0) + $this->actionValue($action);
         }
 
+        return ['total' => (float) array_sum($events), 'events' => $events];
+    }
+
+    private function metaResultActions(array $item): array
+    {
+        $actions = (array) ($item['actions'] ?? []);
         $objective = Str::lower((string) data_get($item, 'objective'));
-        if (Str::contains($objective, 'lead')) {
-            return $this->metaLeadResult($item);
-        }
-
-        if (Str::contains($objective, ['video', 'thruplay'])) {
-            return $this->metaFirstActionValue($item, [
-                'video_view',
-                'thruplay',
-            ]);
-        }
-
-        if (Str::contains($objective, ['traffic', 'link_click'])) {
-            return $this->metaFirstActionValue($item, [
-                'link_click',
-                'landing_page_view',
-            ]);
-        }
-
-        if (Str::contains($objective, ['engagement', 'messages'])) {
-            return $this->metaFirstActionValue($item, [
+        $isLead = Str::contains($objective, 'lead');
+        $preferred = match (true) {
+            $isLead => ['lead', 'omni_lead', 'leadgen_grouped'],
+            Str::contains($objective, ['video', 'thruplay']) => ['video_view', 'thruplay'],
+            Str::contains($objective, ['traffic', 'link_click']) => ['link_click', 'landing_page_view'],
+            Str::contains($objective, ['engagement', 'messages']) => [
                 'onsite_conversion.messaging_conversation_started_7d',
                 'post_engagement',
                 'page_engagement',
-            ]);
-        }
+            ],
+            default => [],
+        };
 
-        return $this->metaConversions($item);
-    }
-
-    private function metaLeadResult(array $item): float
-    {
-        $leadTotal = $this->metaFirstActionValue($item, [
-            'lead',
-            'omni_lead',
-            'leadgen_grouped',
-        ]);
-
-        if ($leadTotal > 0) {
-            return $leadTotal;
-        }
-
-        return $this->sumActionValues(array_filter(
-            data_get($item, 'actions', []),
-            fn ($action) => $this->isMetaLeadAction((string) ($action['action_type'] ?? ''))
-        ));
-    }
-
-    private function metaFirstActionValue(array $item, array $types): float
-    {
-        $actions = data_get($item, 'actions', []);
-        if (! is_array($actions)) {
-            return 0.0;
-        }
-
-        foreach ($types as $type) {
+        foreach ($preferred as $type) {
             foreach ($actions as $action) {
                 if (($action['action_type'] ?? null) === $type) {
-                    return $this->decimal(data_get($action, 'value'));
+                    if ($isLead && $this->decimal($action['value'] ?? null) <= 0) {
+                        break 2;
+                    }
+                    return [$action];
                 }
             }
         }
 
-        return 0.0;
-    }
-
-    private function metaConversions(array $item): float
-    {
-        $conversions = data_get($item, 'conversions');
-        if (is_array($conversions)) {
-            return $this->sumActionValues($conversions);
+        if ($isLead) {
+            return array_filter($actions, fn ($action) => $this->isMetaLeadAction((string) ($action['action_type'] ?? '')));
         }
-
-        $actions = data_get($item, 'actions');
-        if (! is_array($actions)) {
-            return 0.0;
+        if ($preferred !== []) {
+            return [];
         }
-
-        return $this->sumActionValues(array_filter($actions, fn ($action) => $this->isMetaConversionAction((string) ($action['action_type'] ?? ''))));
+        return is_array($item['conversions'] ?? null) ? $item['conversions']
+            : array_filter($actions, fn ($action) => $this->isMetaConversionAction((string) ($action['action_type'] ?? '')));
     }
 
     private function sumActionValues(array $actions): float

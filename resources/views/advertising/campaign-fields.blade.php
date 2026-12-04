@@ -3,7 +3,7 @@
     $selection = [];
     foreach ($sections as $fieldsInSection) {
         foreach ($fieldsInSection as $key => $field) {
-            $value = old('campaign.'.$key, $field['default']);
+            $value = $field['type'] === 'fixed' ? $field['default'] : old('campaign.'.$key, $campaignInitial[$key] ?? $field['default']);
             $initial[$key] = $field['type'] === 'multiple'
                 ? array_values(array_filter((array) $value, 'is_string'))
                 : (is_scalar($value) ? (string) $value : '');
@@ -43,11 +43,15 @@
                         $error = $errors->first($path) ?: $errors->first($path.'.*');
                         $namedResource = in_array($key, ['countries', 'pixel_id', 'page_id', 'label_ids'], true);
                     @endphp
-                    <div class="min-w-0" x-show="visible(@js($field['when']))">
+                    <div class="min-w-0" data-meta-field="{{ $key }}" x-show="visible(@js($field['when']))">
                         <label for="{{ $id }}" class="block text-sm text-white/75">
                             {{ $field['label'] }} @if($field['required'])<span class="text-violet-200" aria-hidden="true">*</span>@endif
                         </label>
-                        @if(in_array($field['type'], ['select', 'multiple'], true))
+                        @if($field['type'] === 'fixed')
+                            <select id="{{ $id }}" class="{{ $control }} disabled:opacity-75" disabled>
+                                <option selected>{{ $field['options'][$initial[$key]] }}</option>
+                            </select>
+                        @elseif(in_array($field['type'], ['select', 'multiple'], true))
                             <select id="{{ $id }}" name="campaign[{{ $key }}]{{ $field['type'] === 'multiple' ? '[]' : '' }}"
                                 class="{{ $control }} disabled:opacity-60" x-model="selection[@js($key)]"
                                 @disabled($field['options'] === []) x-bind:disabled="@js($field['options'] === []) || !visible(@js($field['when']))"
@@ -70,6 +74,13 @@
                             @if($namedResource && $field['options'] !== [])
                                 <p class="mt-1 break-words text-xs text-white/75" x-show="selection[@js($key)]?.length" x-text="selectedNames(@js($key), @js($field['options']))"></p>
                             @endif
+                        @elseif($field['type'] === 'money')
+                            @include('advertising.money-input', [
+                                'currency' => $campaignForm['currency'], 'value' => $initial[$key], 'name' => 'campaign['.$key.']',
+                                'disabledWhen' => $campaignForm['currency'] ? '!visible('.\Illuminate\Support\Js::from($field['when']).')' : null,
+                                'requiredWhen' => $field['required'] ? 'visible('.\Illuminate\Support\Js::from($field['when']).')' : null,
+                                'description' => $help || $error ? $id.'-description' : null, 'invalid' => (bool) $error,
+                            ])
                         @else
                             <input id="{{ $id }}" name="campaign[{{ $key }}]" value="{{ $initial[$key] }}" class="{{ $control }}"
                                 type="{{ in_array($field['type'], ['url', 'date', 'datetime-local'], true) ? $field['type'] : 'text' }}"

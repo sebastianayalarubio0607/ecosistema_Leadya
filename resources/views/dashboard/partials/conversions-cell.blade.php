@@ -5,14 +5,15 @@
     $total = $row['conversions'] ?? '0,00';
 @endphp
 
-@if($events->isEmpty())
+@if(! $events->contains(fn ($event) => ($event['event_id'] ?? '') !== '__meta_unspecified__'))
     <span>{{ $total }}</span>
 @else
-    <div class="inline-block text-left" x-data="{ open: false }" onclick="event.stopPropagation()" @keydown.escape.window="open = false">
+    <div class="inline-block text-left" x-data="{ open: false }" onclick="event.stopPropagation()" @keydown.enter.stop @keydown.space.stop @keydown.escape.window="open = false">
         <button
             type="button"
             class="inline-flex min-h-8 items-center gap-2 rounded-lg border border-sky-300/20 bg-sky-300/10 px-2 py-1 text-xs font-semibold text-sky-100 hover:bg-sky-300/15 focus:outline-none focus:ring-2 focus:ring-sky-200/40"
             title="Ver conversiones por evento"
+            :aria-expanded="open"
             @click.stop="open = ! open"
         >
             <span>{{ $total }}</span>

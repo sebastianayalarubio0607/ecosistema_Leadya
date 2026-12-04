@@ -102,6 +102,13 @@ class User extends Authenticatable implements MustVerifyEmailContract
             return true;
         }
 
+        // The dashboard selector is available to anyone who can open one of its dashboards.
+        if ($permission === 'leadsya.dashboards.ver') {
+            return $this->permissions()->whereIn('name', [
+                'leadsya.dashboard_general.ver', 'leadsya.dashboard_gerencial.ver',
+            ])->exists();
+        }
+
         return $this->permissions()->where('name', $permission)->exists();
     }
 
@@ -121,6 +128,9 @@ class User extends Authenticatable implements MustVerifyEmailContract
             return $requestedId;
         }
         $ids = $this->accessibleCustomerIds();
+        if ($ids === [] && $requestedId === -1) {
+            return -1;
+        }
         if ($requestedId !== null) {
             abort_unless(in_array($requestedId, $ids, true), 403, 'El cliente solicitado no está asociado a tu usuario.');
             return $requestedId;

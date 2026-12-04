@@ -13,9 +13,8 @@ class CampaignAccountCatalog
     public function load(AdvertisingAccount $account, ?array $selection = null, bool $fresh = false): array
     {
         $catalog = ['currency' => null, 'pixels' => [], 'pages' => [], 'labels' => [], 'warnings' => []];
-        try {
-            $catalog['currency'] = $this->cached($account, 'currency', fn () => $this->currency($account), $fresh, now()->addMinutes(15));
-        } catch (AdvertisingApiException) {
+        $catalog['currency'] = $this->currencyFor($account, $fresh);
+        if ($catalog['currency'] === null) {
             $catalog['warnings']['currency'] = 'No se pudo consultar la moneda de la cuenta. Recarga el formulario para volver a intentarlo.';
         }
         if ($account->platform !== 'meta') {
@@ -57,6 +56,15 @@ class CampaignAccountCatalog
         }
 
         return $catalog;
+    }
+
+    public function currencyFor(AdvertisingAccount $account, bool $fresh = false): ?array
+    {
+        try {
+            return $this->cached($account, 'currency', fn () => $this->currency($account), $fresh, now()->addMinutes(15));
+        } catch (AdvertisingApiException) {
+            return null;
+        }
     }
 
     private function currency(AdvertisingAccount $account): array

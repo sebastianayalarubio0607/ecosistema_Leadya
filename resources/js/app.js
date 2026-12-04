@@ -1,4 +1,5 @@
 import './bootstrap';
+import './advertising-form';
 
 let investmentChartModule;
 const investmentChartSelector = '[data-budget-overview-chart], [data-budget-platform-chart], [data-budget-history-chart], [data-google-ads-chart], [data-meta-ads-chart]';

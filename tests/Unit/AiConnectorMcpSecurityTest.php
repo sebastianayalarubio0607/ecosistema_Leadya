@@ -144,6 +144,8 @@ class AiConnectorMcpSecurityTest extends TestCase
             \Mockery::mock(AiConnectorQueryCacheService::class),
             \Mockery::mock(AiConnectorRateLimitService::class),
             \Mockery::mock(AiConnectorQueryAuditService::class),
+            app(\App\Http\Services\AiConnectors\PlatformBridge::class),
+            app(\App\Http\Services\AiConnectors\ConversionDeliveryService::class),
         );
 
         $payload = [

@@ -68,10 +68,19 @@ class PermissionCatalog
         if (! $routeName) {
             return null;
         }
+        foreach (['general', 'gerencial'] as $dashboard) {
+            $base = 'dashboard.'.$dashboard.'-leads';
+            if ($routeName === $base || $routeName === $base.'.list') {
+                return self::PREFIX.'.dashboard_'.$dashboard.'.ver';
+            }
+            if ($routeName === $base.'.list.export') {
+                return self::PREFIX.'.dashboard_'.$dashboard.'.exportar';
+            }
+        }
         if (str_starts_with($routeName, 'advertising.')) {
             $action = match ($routeName) {
                 'advertising.index', 'advertising.show', 'advertising.alerts', 'advertising.alert-read', 'advertising.external' => 'ver',
-                'advertising.create', 'advertising.store' => 'crear',
+                'advertising.create', 'advertising.store', 'advertising.meta-compose', 'advertising.meta-review', 'advertising.meta-confirm' => 'crear',
                 'advertising.edit', 'advertising.update' => 'actualizar',
                 'advertising.activate' => 'activar',
                 'advertising.pause' => 'pausar',

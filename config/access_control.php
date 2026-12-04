@@ -2,7 +2,8 @@
 
 return [
     'modules' => [
-        'dashboards' => ['ver', 'exportar'],
+        'dashboard_general' => ['ver', 'exportar'],
+        'dashboard_gerencial' => ['ver', 'exportar'],
         'leads' => ['ver', 'crear', 'actualizar', 'eliminar', 'exportar', 'cambiar_estado', 'cambiar_valor'],
         'leads_module' => ['ver', 'reprocesar_integracion', 'procesar_lote'],
         'clientes' => ['ver', 'crear', 'actualizar', 'eliminar'],
@@ -41,7 +42,10 @@ return [
         'presupuestos' => ['ver', 'crear', 'editar', 'modificar_mes', 'modificar_meses_anteriores'],
         'reportes_inversion_general' => ['ver', 'descargar_pdf'],
         'reportes_inversion_cliente' => ['ver', 'descargar_pdf'],
-        'conectores_ia' => ['ver', 'crear', 'actualizar', 'eliminar', 'autorizar', 'revelar', 'rotar_secreto'],
+        'conectores_ia' => [
+            'ver', 'crear', 'actualizar', 'eliminar', 'autorizar', 'revelar', 'rotar_secreto',
+            'consultar_envios_meta', 'consultar_envios_google_ads',
+        ],
         'estados_crm' => ['ver', 'crear', 'actualizar', 'eliminar'],
         'pipelines' => ['ver', 'crear', 'actualizar', 'eliminar', 'sincronizar'],
         'funnels' => ['ver', 'crear', 'actualizar', 'eliminar', 'ordenar'],

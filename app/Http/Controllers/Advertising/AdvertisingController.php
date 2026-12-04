@@ -9,7 +9,9 @@ use App\Services\Advertising\AdvertisingAccounts;
 use App\Services\Advertising\AdvertisingApiException;
 use App\Services\Advertising\AdvertisingEditor;
 use App\Services\Advertising\AdvertisingOperations;
+use App\Services\Advertising\CampaignAccountCatalog;
 use App\Services\Advertising\CampaignCreationForm;
+use App\Services\Advertising\MetaLocations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,6 +25,7 @@ class AdvertisingController extends Controller
         private AdvertisingEditor $editor,
         private AdvertisingOperations $operations,
         private CampaignCreationForm $campaignForm,
+        private CampaignAccountCatalog $catalog,
     ) {}
 
     public function index(Request $request): View
@@ -55,16 +58,30 @@ class AdvertisingController extends Controller
             } catch (\Symfony\Component\HttpKernel\Exception\NotFoundHttpException) {
                 $error = 'No se encontró el recurso en la cuenta o página seleccionada.';
             }
-            $recent = $this->visibleOperations($request)->where('actor_user_id', $request->user()->id)
+            $actor = $request->user();
+            $canAudit = $actor->hasPermission('leadsya.gestion_publicitaria.auditoria');
+            $recent = $this->visibleOperations($request)->whereNull('log_id')
+                ->where(function (Builder $query) use ($actor, $canAudit): void {
+                    $query->where('actor_user_id', $actor->id);
+                    if ($canAudit) {
+                        $query->orWhereHas('attempts', fn (Builder $attempts) => $attempts->where('actor_user_id', $actor->id));
+                    }
+                })
+                ->with(['attempts' => fn ($query) => $query->when(! $canAudit, fn ($attempts) => $attempts->where('actor_user_id', $actor->id))])
                 ->where('customer_id', $account->customer->id)->where('account', $account->id)->where('platform', $account->platform)
-                ->latest()->limit(6)->get();
+                ->latest('updated_at')->limit(6)->get();
         }
 
         return view('advertising.index', compact('customers', 'customer', 'accounts', 'account', 'resources', 'pages', 'context', 'listing', 'error', 'recent') + $this->nav($request));
     }
 
-    public function create(Request $request): View
+    public function create(Request $request): View|RedirectResponse
     {
+        [$account, $resource, $context] = $this->context($request);
+        if ($account->platform === 'meta' && in_array($resource, ['campaign', 'group', 'ad'], true)) {
+            return redirect()->route('advertising.meta-compose', $context);
+        }
+
         return $this->form($request, null);
     }
 
@@ -72,14 +89,17 @@ class AdvertisingController extends Controller
     {
         [$account, $resource, $context] = $this->context($request);
         try {
-            $row = $this->operations->provider($account->platform)->find($account, $resource, $id);
+            $row = $this->operations->provider($account->platform)->find($account, $resource, $id, formFields: true);
         } catch (AdvertisingApiException $exception) {
             return redirect()->route('advertising.index', $context)->withErrors(['provider' => $exception->getMessage()]);
         }
         $row['data'] = $this->operations->redact($row['data']);
         $title = $this->editor->resources($account->platform)[$resource];
+        $fields = $this->editor->fields($account->platform, $resource, true);
+        $currency = $this->editor->hasMoneyFields($fields) ? $this->catalog->currencyFor($account) : null;
+        $settings = $this->editor->details($account->platform, $resource, $row['data'], $currency);
 
-        return view('advertising.show', compact('account', 'resource', 'context', 'row', 'title') + $this->nav($request));
+        return view('advertising.show', compact('account', 'resource', 'context', 'row', 'title', 'settings') + $this->nav($request));
     }
 
     public function edit(Request $request, string $id): View|RedirectResponse
@@ -141,7 +161,8 @@ class AdvertisingController extends Controller
         if ($customer !== null) {
             $request->user()->customerFilter((int) $customer);
         }
-        $records = $this->visibleOperations($request)->when($customer, fn ($query) => $query->where('customer_id', $customer))->latest()->paginate(30)->withQueryString();
+        $records = $this->visibleOperations($request)->whereNull('log_id')->with('attempts')
+            ->when($customer, fn ($query) => $query->where('customer_id', $customer))->latest('updated_at')->paginate(30)->withQueryString();
 
         return view('advertising.activity', ['records' => $records, 'isAlerts' => false] + $this->nav($request));
     }
@@ -167,14 +188,22 @@ class AdvertisingController extends Controller
         abort_unless($this->editor->supports($account->platform, $resource, $creating ? 'create' : 'update'), 422);
         abort_if($resource === 'form' && ! $account->page, 422, 'Selecciona la página titular del formulario.');
         $provider = $this->operations->provider($account->platform);
-        $row = $creating ? null : $provider->find($account, $resource, $id);
+        $row = $creating ? null : $provider->find($account, $resource, $id, formFields: true);
         $snapshot = $row ? $this->operations->snapshot($row['data']) : null;
         if ($row) {
             $row['data'] = $this->operations->redact($row['data']);
         }
         $campaignForm = $creating && $resource === 'campaign' ? $this->campaignForm->viewData($account) : null;
         $fields = $campaignForm === null ? $this->editor->fields($account->platform, $resource, $creating) : [];
-        $advancedFields = $campaignForm === null ? $provider->advancedFields($resource, $creating) : [];
+        $currency = $campaignForm['currency'] ?? ($this->editor->hasMoneyFields($fields) ? $this->catalog->currencyFor($account) : null);
+        $initial = $row ? $this->editor->defaults($account->platform, $resource, $row['data'], $currency) : [];
+        if ($account->platform === 'google' && $resource === 'campaign' && ! $creating) {
+            unset($fields[! empty($initial['total_budget']) ? 'budget' : 'total_budget']);
+        }
+        if ($account->platform === 'google' && $resource === 'ad' && ! $creating && $row['type'] !== 'RESPONSIVE_SEARCH_AD') {
+            unset($fields['headlines'], $fields['descriptions']);
+        }
+        $geo = $account->platform === 'meta' && $resource === 'group' ? MetaLocations::current($row['data']['targeting'] ?? []) : null;
         $resources = $this->editor->resources($account->platform);
         $parentField = match ($this->editor->parentKind($resource)) {
             'campaign' => $account->platform === 'meta' ? 'campaign_id' : 'campaign',
@@ -183,33 +212,71 @@ class AdvertisingController extends Controller
             default => null,
         };
 
-        return view('advertising.edit', compact('account', 'resource', 'context', 'creating', 'row', 'snapshot', 'fields', 'advancedFields', 'resources', 'parentField', 'campaignForm') + $this->nav($request));
+        return view('advertising.edit', compact('account', 'resource', 'context', 'creating', 'row', 'snapshot', 'fields', 'resources', 'parentField', 'campaignForm', 'currency', 'initial', 'geo') + $this->nav($request));
     }
 
     private function submit(Request $request, string $action, ?string $id = null): RedirectResponse
     {
         [$account, $resource, $context] = $this->context($request);
+        if ($account->platform === 'meta' && $action === 'create' && in_array($resource, ['campaign', 'group', 'ad'], true)) {
+            return redirect()->route('advertising.meta-compose', $context)->withErrors(['meta' => 'Revisa y confirma la creación desde el editor de Meta.']);
+        }
         abort_if($id !== null && ! preg_match('/^[0-9A-Z_~]{1,120}$/D', $id), 404);
         $creatingCampaign = $resource === 'campaign' && $action === 'create';
+        $supportsGeo = $account->platform === 'meta' && $resource === 'group' && $action === 'update' && $request->input('structured') === '1';
         $data = $request->validate([
             'operation_id' => 'required|uuid',
             'snapshot' => $action === 'update' ? 'required|string|size:64' : 'prohibited',
-            'advanced' => $creatingCampaign ? 'prohibited' : 'nullable|string|max:950000',
             'values' => $creatingCampaign ? 'prohibited' : 'nullable|array|max:30',
+            'structured' => $creatingCampaign ? 'prohibited' : 'nullable|in:1',
+            'advanced' => $creatingCampaign || $request->input('structured') === '1' ? 'prohibited' : 'nullable|string|max:950000',
+            'geo' => $supportsGeo ? 'nullable|array:edited,countries,locations,remove' : 'prohibited',
+            'geo.edited' => 'required_with:geo|in:1',
             'campaign' => $creatingCampaign ? 'required|array|max:40' : 'prohibited',
             'campaign_currency_signature' => $creatingCampaign ? 'required|string|size:64' : 'prohibited',
             'media' => $action === 'create' && in_array($resource, ['image', 'asset'], true) ? 'nullable|file|mimes:jpg,jpeg,png,gif|image|max:4096' : 'prohibited',
             'confirm' => $action === 'remove' ? 'accepted' : 'nullable',
-        ]);
-        $command = array_intersect_key($data, array_flip(['advanced', 'values', 'snapshot', 'campaign']));
+        ] + ($supportsGeo ? MetaLocations::editRules() : []));
+        $command = array_intersect_key($data, array_flip(['advanced', 'values', 'snapshot', 'campaign', 'structured', 'geo']));
         if ($creatingCampaign) {
             $payload = $this->campaignForm->payload($account, $command['campaign'], currencySignature: $data['campaign_currency_signature']);
             $command['campaign_currency'] = $payload['currency'];
-            if ($account->platform === 'meta' && isset($payload['native']['promoted_object']['page_id'])) {
-                $account = $this->accounts->resolve($request->user(), $account->customer->id, $account->platform, $account->id, $payload['native']['promoted_object']['page_id']);
+        } elseif (isset($data['structured'])) {
+            $creating = $action === 'create';
+            try {
+                $before = $creating ? null : $this->operations->provider($account->platform)->find($account, $resource, $id, formFields: true)['data'];
+            } catch (AdvertisingApiException $exception) {
+                return back()->withErrors(['provider' => $exception->getMessage()])->withInput();
             }
+            if ($before !== null && ! hash_equals($data['snapshot'], $this->operations->snapshot($before))) {
+                return redirect()->route('advertising.edit', ['id' => $id] + $context)->withErrors(['values' => 'El recurso cambió desde que abriste el editor. Revisa la configuración actual antes de guardar.']);
+            }
+            $fields = $this->editor->fields($account->platform, $resource, $creating);
+            $filled = array_filter($data['values'] ?? [], fn ($value) => filled($value));
+            $currency = $this->editor->hasMoneyFields(array_intersect_key($fields, $filled)) ? $this->catalog->currencyFor($account) : null;
+            $payload = $this->editor->payload($account->platform, $resource, $creating, null, $data['values'] ?? [], $account, $currency, $before, true, $data['geo'] ?? null);
+            if ($payload['native'] === [] && $payload['values'] === [] && ! isset($data['media'])) {
+                return back()->withErrors(['values' => 'Indica al menos un cambio en el formulario.'])->withInput();
+            }
+            if ($supportsGeo && isset($payload['native']['targeting'])) {
+                $this->operations->authorize($request->user(), $account, $resource, $action);
+                try {
+                    $this->operations->provider('meta')->validateAdSetUpdate($account, $id, $payload, $before);
+                } catch (AdvertisingApiException $exception) {
+                    $errors = MetaLocations::isConflict($exception->diagnostic)
+                        ? ['geo' => 'Meta detectó ubicaciones en conflicto (100 / 1487756). '.MetaLocations::conflictGuidance()]
+                        : ['provider' => $exception->diagnostic['user_message'] ?? $exception->getMessage()];
+
+                    return back()->withErrors($errors)->withInput();
+                }
+            }
+            $command['form_currency'] = $currency;
         } else {
-            $this->editor->payload($account->platform, $resource, $action === 'create', $command['advanced'] ?? null, $command['values'] ?? []);
+            $payload = $this->editor->payload($account->platform, $resource, $action === 'create', $command['advanced'] ?? null, $command['values'] ?? []);
+            if ($account->platform === 'meta' && $resource === 'campaign'
+                && array_intersect_key($payload['native'], array_flip(['special_ad_categories', 'special_ad_category_country'])) !== []) {
+                return back()->withErrors(['values' => 'Los cambios de categoría se hacen en Meta Ads Manager.'])->withInput();
+            }
         }
         if (isset($data['media'])) {
             $command['media'] = base64_encode($data['media']->get());

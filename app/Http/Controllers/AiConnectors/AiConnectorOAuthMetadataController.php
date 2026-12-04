@@ -19,9 +19,7 @@ class AiConnectorOAuthMetadataController extends Controller
             'authorization_servers' => [
                 $this->resources->issuer($request),
             ],
-            'scopes_supported' => [
-                AiConnectorCredentialService::READ_SCOPE,
-            ],
+            'scopes_supported' => AiConnectorCredentialService::SCOPES,
             'bearer_methods_supported' => ['header'],
         ]);
     }
@@ -37,9 +35,7 @@ class AiConnectorOAuthMetadataController extends Controller
                 'client_secret_post',
                 'client_secret_basic',
             ],
-            'scopes_supported' => [
-                AiConnectorCredentialService::READ_SCOPE,
-            ],
+            'scopes_supported' => AiConnectorCredentialService::SCOPES,
             'response_types_supported' => ['code'],
             'code_challenge_methods_supported' => ['S256', 'plain'],
         ]);

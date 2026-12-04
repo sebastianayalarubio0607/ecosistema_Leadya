@@ -51,17 +51,28 @@ class CampaignCreationForm
         if ($publishing && $expectedCurrency === null && $account->platform === 'meta') {
             $inputs = $this->normalizePreviouslyQueuedMeta($inputs, $currency['decimals']);
         }
+        $legacyMetaCategories = [];
+        if ($account->platform === 'meta') {
+            if ($publishing && ! empty(array_diff((array) ($inputs['categories'] ?? []), ['NONE']))) {
+                $legacyMetaCategories = ['special_ad_categories' => $inputs['categories']];
+                if (! empty($inputs['countries'])) {
+                    $legacyMetaCategories['special_ad_category_country'] = $inputs['countries'];
+                }
+            }
+            unset($inputs['categories'], $inputs['countries']);
+        }
 
         $rules = [];
         $labels = [];
         $messages = [
-            'campaign.pixel_id.in' => $catalog['warnings']['pixels'] ?? 'El dataset debe estar asignado al cliente y disponible en esta cuenta.',
-            'campaign.page_id.in' => $catalog['warnings']['pages'] ?? 'La página debe estar vinculada al cliente y disponible para esta cuenta.',
             'campaign.label_ids.*.in' => $catalog['warnings']['labels'] ?? 'Las etiquetas deben pertenecer a la cuenta seleccionada.',
         ];
         foreach ($this->sections($account, $catalog) as $fields) {
             foreach ($fields as $key => $field) {
                 $path = 'campaign.'.$key;
+                if ($field['type'] === 'fixed') {
+                    continue;
+                }
                 $labels[$path] = mb_strtolower($field['label']);
                 if (in_array($field['type'], ['money', 'percent'], true) && is_string($inputs[$key] ?? null)
                     && preg_match('/^\d+,\d+$/D', $inputs[$key])) {
@@ -100,6 +111,7 @@ class CampaignCreationForm
         }
 
         $payload = $account->platform === 'meta' ? $this->metaPayload($data, $currency) : $this->googlePayload($data, $account);
+        $payload['native'] = array_replace($payload['native'], $legacyMetaCategories);
 
         return $payload + ['currency' => $currency];
     }
@@ -111,17 +123,10 @@ class CampaignCreationForm
 
     private function metaFields(array $catalog): array
     {
-        $categories = [
-            'NONE' => 'Ninguna', 'HOUSING' => 'Vivienda', 'EMPLOYMENT' => 'Empleo',
-            'FINANCIAL_PRODUCTS_SERVICES' => 'Productos y servicios financieros', 'CREDIT' => 'Crédito',
-            'ISSUES_ELECTIONS_POLITICS' => 'Temas sociales, elecciones o política',
-            'ONLINE_GAMBLING_AND_GAMING' => 'Juegos de azar y apuestas en línea',
-        ];
         $auction = ['buying_type' => ['AUCTION']];
         $campaignBudget = ['budget_level' => ['daily', 'total']];
         $products = ['objective' => ['OUTCOME_SALES']];
         $app = ['objective' => ['OUTCOME_APP_PROMOTION']];
-        $conversions = ['objective' => ['OUTCOME_LEADS', 'OUTCOME_SALES']];
 
         return [
             'Configuración de la campaña' => [
@@ -132,8 +137,7 @@ class CampaignCreationForm
                     'OUTCOME_APP_PROMOTION' => 'Promoción de la app', 'OUTCOME_SALES' => 'Ventas',
                 ], required: true),
                 'buying_type' => $this->field('Tipo de compra', 'select', ['AUCTION' => 'Subasta', 'RESERVED' => 'Reserva'], required: true, default: 'AUCTION', help: 'La reserva requiere disponibilidad y configuración de alcance y frecuencia en Meta.'),
-                'categories' => $this->field('Categorías de anuncios especiales', 'multiple', $categories, required: true, help: 'Selecciona «Ninguna» o marca todas las categorías aplicables.'),
-                'countries' => $this->field('Países de la categoría especial', 'multiple', $this->metaCountries(), when: ['categories' => array_keys(array_diff_key($categories, ['NONE' => true]))]),
+                'categories' => $this->field('Categorías de anuncios especiales', 'fixed', ['NONE' => 'Ninguna'], default: 'NONE', help: 'Usa Meta Ads Manager si tu campaña requiere una categoría especial.'),
             ],
             'Presupuesto y calendario' => [
                 'budget_level' => $this->field('Presupuesto', 'select', ['adset' => 'Por conjunto de anuncios', 'daily' => 'Diario de la campaña', 'total' => 'Total de la campaña'], required: true, default: 'adset'),
@@ -149,15 +153,8 @@ class CampaignCreationForm
             ],
             'Recursos de la campaña' => [
                 'catalog_id' => $this->field('ID del catálogo de productos', 'id', when: $products),
-                'pixel_id' => $this->field('Píxel o conjunto de datos', 'select', $catalog['pixels'], when: $conversions, help: $catalog['warnings']['pixels'] ?? null),
-                'conversion_event' => $this->field('Evento de conversión', 'select', [
-                    'LEAD' => 'Cliente potencial', 'COMPLETE_REGISTRATION' => 'Registro completado', 'CONTACT' => 'Contacto',
-                    'SUBMIT_APPLICATION' => 'Solicitud enviada', 'SCHEDULE' => 'Cita programada', 'PURCHASE' => 'Compra',
-                    'ADD_TO_CART' => 'Añadir al carrito', 'INITIATED_CHECKOUT' => 'Inicio de pago', 'SUBSCRIBE' => 'Suscripción',
-                ], when: $conversions, help: 'Úsalo cuando el objetivo permita elegir un píxel a nivel campaña. También puedes configurar la conversión en el conjunto de anuncios.'),
                 'app_id' => $this->field('ID de la aplicación en Meta', 'id', when: $app),
                 'store_url' => $this->field('URL de la aplicación en la tienda', 'url', when: $app),
-                'page_id' => $this->field('Página promocionada', 'select', $catalog['pages'], help: $catalog['warnings']['pages'] ?? null),
                 'label_ids' => $this->field('Etiquetas de la cuenta', 'multiple', $catalog['labels'], help: $catalog['warnings']['labels'] ?? null),
             ],
         ];
@@ -240,22 +237,17 @@ class CampaignCreationForm
 
     private function metaPayload(array $data, array $currency): array
     {
-        if (in_array('NONE', $data['categories'], true) && count($data['categories']) > 1) {
-            $this->invalid('categories', '«Ninguna» no se puede combinar con otras categorías.');
-        }
         if ($data['budget_level'] === 'total' && ! isset($data['end'])) {
             $this->invalid('end', 'Indica la fecha de fin para el presupuesto total.');
         }
-        if (isset($data['conversion_event']) && ! isset($data['pixel_id'])) {
-            $this->invalid('pixel_id', 'Indica el píxel o dataset que recibe este evento.');
+        if (isset($data['end']) && (CarbonImmutable::createFromFormat('!Y-m-d\TH:i', $data['end'], config('app.timezone'))->isPast()
+            || (isset($data['start']) && $data['end'] <= $data['start']))) {
+            $this->invalid('end', 'La fecha de fin debe estar en el futuro y ser posterior al inicio.');
         }
         $native = [
             'name' => $data['name'], 'objective' => $data['objective'], 'buying_type' => $data['buying_type'],
-            'special_ad_categories' => $data['categories'] === ['NONE'] ? [] : $data['categories'],
+            'special_ad_categories' => [],
         ];
-        if (! empty($data['countries'])) {
-            $native['special_ad_category_country'] = $data['countries'];
-        }
         if ($data['budget_level'] !== 'adset') {
             $native[$data['budget_level'] === 'daily' ? 'daily_budget' : 'lifetime_budget'] = $this->units($data['amount'], $currency['decimals']);
         } elseif ($data['buying_type'] === 'AUCTION') {
@@ -274,8 +266,7 @@ class CampaignCreationForm
         }
         $promoted = array_filter([
             'product_catalog_id' => $data['catalog_id'] ?? null, 'application_id' => $data['app_id'] ?? null,
-            'object_store_url' => $data['store_url'] ?? null, 'page_id' => $data['page_id'] ?? null,
-            'pixel_id' => $data['pixel_id'] ?? null, 'custom_event_type' => $data['conversion_event'] ?? null,
+            'object_store_url' => $data['store_url'] ?? null,
         ]);
         if ($promoted !== []) {
             $native['promoted_object'] = $promoted;
@@ -481,14 +472,14 @@ class CampaignCreationForm
 
     private function moneyField(string $label, ?array $currency, array $when = [], bool $required = false): array
     {
-        return $this->field($label.($currency ? ' ('.$currency['code'].')' : ''), 'money', when: $when, required: $required, help: $currency ? $this->currencyHelp($currency) : null);
+        return $this->field($label, 'money', when: $when, required: $required, help: $currency ? $this->currencyHelp($currency) : null);
     }
 
     private function currencyHelp(array $currency): string
     {
         return $currency['decimals'] === 0
-            ? 'Ingresa el valor sin decimales ni separadores de miles.'
-            : 'Hasta '.$currency['decimals'].' decimales. Usa coma o punto decimal y omite los separadores de miles.';
+            ? 'Ingresa un importe entero.'
+            : 'Hasta '.$currency['decimals'].' decimales separados por coma.';
     }
 
     private function currencySignature(AdvertisingAccount $account, array $currency): string
@@ -526,11 +517,4 @@ class CampaignCreationForm
         throw ValidationException::withMessages(['campaign.'.$field => $message]);
     }
 
-    private function metaCountries(): array
-    {
-        $labels = trans('advertising_countries', [], 'es');
-        uasort($labels, fn ($left, $right) => strnatcasecmp(Str::ascii($left), Str::ascii($right)));
-
-        return $labels;
-    }
 }

@@ -9,10 +9,12 @@
             </div>
 
             <div class="flex items-center gap-2">
+                @if(auth()->user()->hasPermission('leadsya.dashboard_gerencial.exportar'))
                 <a href="{{ $exportUrl }}"
                     class="px-4 py-2 rounded-xl bg-indigo-500/30 hover:bg-indigo-500/40 text-white border border-white/10 inline-flex items-center gap-2">
                     Descargar toda la tabla Excel
                 </a>
+                @endif
 
                 <a href="{{ $backUrl }}"
                     class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white border border-white/10">

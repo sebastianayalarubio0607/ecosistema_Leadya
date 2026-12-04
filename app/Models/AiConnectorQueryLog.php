@@ -12,6 +12,7 @@ class AiConnectorQueryLog extends Model
     protected $fillable = [
         'ai_connector_id',
         'tool_name',
+        'platform_account',
         'query_hash',
         'status',
         'cache_hit',

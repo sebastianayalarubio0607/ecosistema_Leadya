@@ -21,6 +21,8 @@ class AiConnectorMcpServerService
         private readonly AiConnectorQueryCacheService $cache,
         private readonly AiConnectorRateLimitService $rateLimit,
         private readonly AiConnectorQueryAuditService $audit,
+        private readonly PlatformBridge $bridge,
+        private readonly ConversionDeliveryService $deliveries,
     ) {}
 
     public function handle(Request $request, AiConnector $connector): Response
@@ -29,6 +31,10 @@ class AiConnectorMcpServerService
 
         if (! is_array($payload) || ! isset($payload['jsonrpc']) || $payload['jsonrpc'] !== '2.0') {
             return $this->error(null, -32600, 'Solicitud JSON-RPC invalida.', 400);
+        }
+
+        if (! isset($payload['method']) && (isset($payload['result']) || isset($payload['error']))) {
+            return ChatConfirmation::reply($request, $payload);
         }
 
         $transportError = $this->validateTransportHeaders($request, $payload);
@@ -44,7 +50,13 @@ class AiConnectorMcpServerService
             return response('', 202);
         }
 
-        return match ($method) {
+        $token = $request->attributes->get('ai_connector_access_token');
+        $response = match ($method) {
+            'server/discover' => $this->result($id, [
+                'resultType' => 'complete', 'supportedVersions' => self::SUPPORTED_PROTOCOL_VERSIONS,
+                'capabilities' => ['tools' => (object) []], 'ttlMs' => 0, 'cacheScope' => 'private',
+                '_meta' => ['io.modelcontextprotocol/serverInfo' => ['name' => 'LeadsQuality', 'version' => '1.1.0']],
+            ]),
             'initialize' => $this->result($id, [
                 'protocolVersion' => $protocolVersion,
                 'capabilities' => [
@@ -54,18 +66,36 @@ class AiConnectorMcpServerService
                     'name' => 'Leadsya Conectores IA',
                     'version' => '1.0.0',
                 ],
-                'instructions' => 'Este servidor MCP es de solo lectura y devuelve exclusivamente datos agregados de dashboard/general-leads.',
+                'instructions' => 'Consulta las herramientas habilitadas para este conector. Los cambios requieren aprobación en el chat.',
             ]),
             'ping' => $this->result($id, []),
             'tools/list' => $this->result($id, [
-                'tools' => $this->tools->tools($connector),
+                'tools' => array_merge(
+                    $token?->hasScope(AiConnectorCredentialService::READ_SCOPE) ? $this->tools->tools($connector) : [],
+                    $token ? $this->deliveries->definitions($connector, $token) : [],
+                    $token ? $this->bridge->tools($connector, $token) : [],
+                ),
             ]),
             'tools/call' => $this->callTool($request, $connector, $id, (array) ($payload['params'] ?? [])),
             default => $this->error($id, -32601, 'Metodo MCP no soportado.', 404),
         };
+        if ($protocolVersion === '2026-07-28' && $response instanceof JsonResponse) {
+            $body = $response->getData(true);
+            if (isset($body['result']) && ! isset($body['result']['resultType'])) {
+                $body['result']['resultType'] = 'complete';
+                if ($method === 'tools/list') {
+                    $body['result'] += ['ttlMs' => 0, 'cacheScope' => 'private'];
+                }
+                $response->setData($body);
+            }
+        }
+        if ($method === 'initialize') {
+            return ChatConfirmation::initialize($request, (array) ($payload['params'] ?? []), $protocolVersion, $response);
+        }
+        return $response;
     }
 
-    private function callTool(Request $request, AiConnector $connector, mixed $id, array $params): JsonResponse
+    private function callTool(Request $request, AiConnector $connector, mixed $id, array $params): Response
     {
         $name = (string) ($params['name'] ?? '');
         $arguments = (array) ($params['arguments'] ?? []);
@@ -77,20 +107,49 @@ class AiConnectorMcpServerService
                 throw new \InvalidArgumentException('El nombre de la herramienta es requerido.');
             }
 
-            if (! $connector->allowsTool($name)) {
+            if (isset(PlatformTools::CATALOG[$name])) {
+                $this->rateLimit->assertAllowed($connector);
+                $legacy = PlatformTools::writes($name) ? ChatConfirmation::version($request) : null;
+                if ($legacy && (array_key_exists('requestState', $params) || array_key_exists('inputResponses', $params))) {
+                    throw new \DomainException('La confirmación debe responder al formulario de la conversación.');
+                }
+                $result = $this->bridge->call($request, $connector, $name, $params, $legacy !== null);
+                $status = isset($result['inputRequests']) ? 'proposed' : ($result['structuredContent']['status'] ?? 'ok');
+                $this->audit->log($connector, $name, $queryHash, $status, (int) round((microtime(true) - $startedAt) * 1000), false, $request);
+                if ($legacy && isset($result['inputRequests'])) {
+                    return ChatConfirmation::stream($request, $id, $result, function ($current, $answer) use ($request, $name, $params, $result, $queryHash) {
+                        $start = microtime(true);
+                        try {
+                            $reply = $this->bridge->call($request, $current, $name, $params + [
+                                'requestState' => $result['requestState'], 'inputResponses' => ['approval' => $answer],
+                            ], true);
+                            $status = $reply['structuredContent']['status'];
+                            return $reply;
+                        } finally {
+                            $this->audit->log($current, $name, $queryHash, $status ?? 'error', (int) ((microtime(true) - $start) * 1000), false, $request);
+                        }
+                    });
+                }
+                return $this->result($id, $result);
+            }
+            $deliveryScope = AiConnectorCredentialService::DELIVERY_SCOPES[$name] ?? null;
+            $token = $request->attributes->get('ai_connector_access_token');
+            $allowed = $deliveryScope ? $token?->allowsDelivery($connector, $name)
+                : $token?->hasScope(AiConnectorCredentialService::READ_SCOPE) && $connector->allowsTool($name);
+            if (! $allowed) {
                 throw new \InvalidArgumentException('Esta herramienta no esta habilitada para el conector.');
             }
 
-            $normalized = $this->tools->normalizeArguments(
-                $connector,
-                $arguments,
-                $this->extraAllowedArguments($name)
-            );
+            $normalized = $deliveryScope
+                ? $this->deliveries->normalize($connector, $name, $arguments)
+                : $this->tools->normalizeArguments($connector, $arguments, $this->extraAllowedArguments($name));
 
-            $result = $this->cache->remember($connector, $name, $normalized, function () use ($connector, $name, $arguments) {
+            $result = $this->cache->remember($connector, $name, $normalized, function () use ($connector, $name, $arguments, $deliveryScope, $normalized) {
                 $this->rateLimit->assertAllowed($connector);
 
-                return $this->tools->call($connector, $name, $arguments);
+                return $deliveryScope
+                    ? $this->deliveries->read($connector, $name, $normalized)
+                    : $this->tools->call($connector, $name, $arguments);
             });
 
             $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
@@ -113,15 +172,23 @@ class AiConnectorMcpServerService
             ], ['Retry-After' => (string) $exception->retryAfter]);
         } catch (\Throwable $exception) {
             $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
-            $this->audit->log($connector, $name ?: 'unknown', $queryHash, 'error', $durationMs, false, $request, $exception->getMessage());
+            $message = $exception->getMessage();
+            if (isset(AiConnectorCredentialService::DELIVERY_SCOPES[$name]) && ! ($exception instanceof \InvalidArgumentException || $exception instanceof \Illuminate\Validation\ValidationException)) {
+                report($exception);
+                $message = 'No se pudieron consultar los registros de envíos.';
+            }
+            if (isset(PlatformTools::CATALOG[$name]) && ! ($exception instanceof \DomainException || $exception instanceof \InvalidArgumentException || $exception instanceof \Illuminate\Validation\ValidationException)) {
+                $message = 'No se pudo completar la operación con la plataforma.';
+            }
+            $this->audit->log($connector, mb_substr($name ?: 'unknown', 0, 80), $queryHash, 'error', $durationMs, false, $request, $message);
 
             return $this->result($id, [
                 'content' => [[
                     'type' => 'text',
-                    'text' => 'No fue posible ejecutar la consulta agregada: '.$exception->getMessage(),
+                    'text' => $message,
                 ]],
                 'structuredContent' => [
-                    'error' => $exception->getMessage(),
+                    'error' => $message,
                 ],
                 'isError' => true,
             ]);
@@ -139,7 +206,8 @@ class AiConnectorMcpServerService
 
         $requestedProtocol = $protocol ?: $bodyProtocol;
         if ($requestedProtocol && ! in_array($requestedProtocol, self::SUPPORTED_PROTOCOL_VERSIONS, true)) {
-            return $this->error($payload['id'] ?? null, -32001, 'Version de protocolo MCP no soportada.', 400, [
+            return $this->error($payload['id'] ?? null, -32022, 'Version de protocolo MCP no soportada.', 400, [
+                'requested' => $requestedProtocol,
                 'supported' => self::SUPPORTED_PROTOCOL_VERSIONS,
             ]);
         }

@@ -113,7 +113,9 @@ class AiConnectorOAuthAuthorizeController extends Controller
         }
 
         try {
-            $scopes = $this->credentials->validScopes($validated['scope'] ?? null);
+            $scopes = isset($validated['scope'])
+                ? $this->credentials->validScopes($validated['scope'], $connector)
+                : ($request->isMethod('get') ? AiConnectorCredentialService::configuredScopes($connector) : [AiConnectorCredentialService::READ_SCOPE]);
         } catch (\InvalidArgumentException $exception) {
             return redirect()->away($this->redirectUri($validated['redirect_uri'], [
                 'error' => 'invalid_scope',
@@ -122,12 +124,23 @@ class AiConnectorOAuthAuthorizeController extends Controller
             ]));
         }
 
+        foreach (AiConnectorCredentialService::DELIVERY_SCOPES as $tool => $scope) {
+            if (in_array($scope, $scopes, true) && ! $request->user()?->hasPermission(AiConnector::DELIVERY_PERMISSIONS[$tool])) {
+                if (isset($validated['scope'])) {
+                    return redirect()->away($this->redirectUri($validated['redirect_uri'], [
+                        'error' => 'access_denied', 'state' => $validated['state'] ?? null,
+                    ]));
+                }
+                $scopes = array_values(array_diff($scopes, [$scope]));
+            }
+        }
+
         return [
             'connector' => $connector,
             'validated' => $validated,
             'resource' => $this->resources->canonicalize($resource),
             'scopes' => $scopes,
-            'query' => Arr::only($validated, [
+            'query' => ['scope' => implode(' ', $scopes)] + Arr::only($validated, [
                 'response_type',
                 'client_id',
                 'redirect_uri',

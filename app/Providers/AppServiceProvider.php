@@ -28,6 +28,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Livewire\Livewire::addPersistentMiddleware([\App\Http\Middleware\AuthorizeWebPermission::class]);
         MetaAdAccount::observe(MetaAdAccountObserver::class);
         MetaPage::observe(MetaPageObserver::class);
         MetaWhatsapp::observe(MetaWhatsappObserver::class);

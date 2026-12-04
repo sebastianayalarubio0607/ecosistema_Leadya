@@ -32,7 +32,8 @@ class GeneralLeadsAdsTableCacheService
         $query = $filters->query();
         ksort($query);
 
-        return 'general-leads:ads-table:v2:'.md5(json_encode([
+        return 'general-leads:ads-table:v3:'.md5(json_encode([
+            'user' => auth('web')->id(),
             'section' => $section,
             'query' => $query,
         ]));

@@ -14,7 +14,21 @@
             @if($account->platform === 'google' && ($row['data']['context_type'] ?? null) === 'VIDEO')
                 <p class="rounded-xl border border-amber-200/10 bg-amber-500/5 p-4 text-sm text-amber-100">Algunos tipos de campaña de video requieren cambios en Google Ads.</p>
             @endif
-            <pre class="max-h-[36rem] overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-slate-950/40 p-4 text-xs text-white/80">{{ json_encode($row['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
+            @forelse($settings as $section => $values)
+                <section class="rounded-xl border border-white/10 bg-slate-950/40 p-4">
+                    <h3 class="mb-3 text-sm font-semibold text-violet-100">{{ $section }}</h3>
+                    <dl class="grid gap-3 sm:grid-cols-2">
+                        @foreach($values as $label => $value)
+                            <div class="min-w-0">
+                                <dt class="text-xs text-white/60">{{ $label }}</dt>
+                                <dd class="whitespace-pre-line break-words text-sm text-white/90">{{ $value }}</dd>
+                            </div>
+                        @endforeach
+                    </dl>
+                </section>
+            @empty
+                <p class="text-sm text-white/65">La plataforma no devolvió campos para este recurso.</p>
+            @endforelse
             @if($editor->supports($account->platform, $resource, 'update') && !in_array($row['status'], ['REMOVED', 'DELETED'], true) && auth()->user()->hasPermission('leadsya.gestion_publicitaria.actualizar'))
                 <a href="{{ route('advertising.edit', ['id' => $row['id']] + $context) }}" class="inline-block rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-500">Editar</a>
             @endif

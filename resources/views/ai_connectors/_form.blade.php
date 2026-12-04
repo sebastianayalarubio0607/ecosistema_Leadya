@@ -1,5 +1,5 @@
 @php
-    $selectedTools = old('allowed_tools', $connector->allowed_tools ?: \App\Models\AiConnector::defaultTools());
+    $selectedTools = session()->hasOldInput() ? old('allowed_tools', []) : ($connector->allowed_tools ?? \App\Models\AiConnector::defaultTools());
     $origins = old('allowed_origins', implode(PHP_EOL, $connector->allowed_origins ?: []));
 @endphp
 
@@ -14,7 +14,11 @@
         <div>
             <label class="mb-1 block text-sm text-white/70">Restriccion por cliente</label>
             <select name="customer_id" class="w-full rounded-xl border-white/10 bg-slate-900/60 text-white">
-                <option value="">Todos los clientes</option>
+                @if(auth()->user()?->isSuperAdmin())
+                    <option value="">Todos los clientes</option>
+                @else
+                    <option value="">Selecciona un cliente</option>
+                @endif
                 @foreach($customers as $customer)
                     <option value="{{ $customer->id }}" @selected((string) old('customer_id', $connector->customer_id) === (string) $customer->id)>
                         {{ $customer->name }}
@@ -39,14 +43,19 @@
         </div>
 
         <div>
-            <label class="mb-2 block text-sm text-white/70">Herramientas permitidas</label>
+            <label class="mb-2 block text-sm text-white/70">Permisos de LeadsQuality</label>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 @foreach($tools as $tool => $label)
+                    @php($deliveryPermission = \App\Models\AiConnector::DELIVERY_PERMISSIONS[$tool] ?? null)
                     <label class="flex items-start gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-sm text-white/80">
-                        <input type="checkbox" name="allowed_tools[]" value="{{ $tool }}" @checked(in_array($tool, $selectedTools, true)) class="mt-1 rounded border-white/10 bg-slate-900">
+                        <input type="checkbox" name="allowed_tools[]" value="{{ $tool }}" @checked(in_array($tool, $selectedTools, true))
+                               @disabled($deliveryPermission && ! auth()->user()?->hasPermission($deliveryPermission)) class="mt-1 rounded border-white/10 bg-slate-900">
                         <span>
                             <span class="block font-semibold text-white">{{ $label }}</span>
                             <span class="block text-xs text-white/50">{{ $tool }}</span>
+                            @if($deliveryPermission)
+                                <span class="mt-1 block text-xs text-white/60">Solo lectura. Cada consulta corresponde a un cliente.</span>
+                            @endif
                             @if(in_array($tool, $adTools, true))
                                 <span class="mt-1 block text-xs text-amber-100/70">Requiere permitir costos y pauta.</span>
                             @endif
@@ -55,6 +64,11 @@
                 @endforeach
             </div>
         </div>
+        @if($platformOptions)
+            @include('ai_connectors.platform_fields')
+        @else
+            <p class="text-sm text-amber-200">La configuración de plataformas estará disponible al aplicar la migración de Conectores IA.</p>
+        @endif
     </section>
 
     <section class="rounded-2xl border border-white/10 bg-zinc-950/25 p-4 backdrop-blur xl:col-span-5 space-y-4">

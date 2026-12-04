@@ -49,6 +49,7 @@
                     ->mapWithKeys(fn (string $action) => [$action => auth()->user()->hasPermission('leadsya.gestion_publicitaria.'.$action)]);
                 $can = fn (string $action) => $permissions->get($action, false);
                 $belongsToPage = $resource !== 'form' || $account->page !== null;
+                $metaCreationLabels = ['campaign' => 'Crear campaña', 'group' => 'Crear conjuntos', 'ad' => 'Crear anuncios'];
             @endphp
             <section class="overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/25">
                 <form method="GET" action="{{ route('advertising.index') }}" class="flex flex-col gap-3 border-b border-white/10 p-5 sm:flex-row sm:flex-wrap sm:items-end">
@@ -81,7 +82,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
                     <h2 class="text-xl font-bold text-white">{{ $resources[$resource] }}</h2>
                     @if($belongsToPage && $can('crear') && $can('publicar') && $editor->supports($account->platform, $resource, 'create'))
-                        <a href="{{ route('advertising.create', $context) }}" class="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-500">Crear recurso</a>
+                        <a href="{{ route('advertising.create', $context) }}" class="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-500">{{ $account->platform === 'meta' ? ($metaCreationLabels[$resource] ?? 'Crear recurso') : 'Crear recurso' }}</a>
                     @endif
                 </div>
 
@@ -125,6 +126,9 @@
                                             @if($row['id'] !== '')
                                                 <div class="flex flex-wrap items-start gap-2">
                                                     <a class="rounded-lg border border-white/10 px-3 py-1.5 text-white/90 hover:bg-white/10" href="{{ route('advertising.show', $rowContext) }}">Ver</a>
+                                                    @if(!$isRemoved && $row['status'] !== 'ARCHIVED' && $account->platform === 'meta' && in_array($resource, ['campaign', 'group', 'ad'], true) && $can('crear') && $can('publicar'))
+                                                        <a class="rounded-lg border border-violet-300/20 px-3 py-1.5 text-violet-100 hover:bg-violet-500/20" href="{{ route('advertising.meta-compose', $context + ['copy_id' => $row['id']]) }}">Duplicar</a>
+                                                    @endif
                                                     @if(!$isRemoved && $can('actualizar') && $editor->supports($account->platform, $resource, 'update'))
                                                         <a class="rounded-lg bg-white/10 px-3 py-1.5 text-white hover:bg-white/15" href="{{ route('advertising.edit', $rowContext) }}">Editar</a>
                                                     @endif
@@ -176,7 +180,17 @@
                 </div>
                 @forelse($recent as $record)
                     <div class="mt-3 border-t border-white/10 pt-3 text-sm">
-                        @include('advertising.operation-summary')
+                        @php
+                            $groupedLog = \App\Services\Advertising\AdvertisingLog::grouped($record);
+                        @endphp
+                        @if($groupedLog)
+                            @include('advertising.grouped-operation')
+                        @else
+                            @include('advertising.operation-summary')
+                            @if(in_array($record->action, ['compose', 'duplicate'], true))
+                                @include('advertising.meta-operation-details')
+                            @endif
+                        @endif
                     </div>
                 @empty
                     <p class="mt-2 text-sm text-white/60">Todavía no has registrado operaciones en esta cuenta.</p>

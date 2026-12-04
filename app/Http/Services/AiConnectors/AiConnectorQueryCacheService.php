@@ -37,7 +37,8 @@ class AiConnectorQueryCacheService
 
     private function cacheKey(AiConnector $connector, string $tool, array $arguments): string
     {
-        return 'ai-connector:'.$connector->id.':tool-result:'.$this->queryHash($tool, $arguments);
+        $permissions = [$connector->allowedToolNames(), $connector->customer_id];
+        return 'ai-connector:'.$connector->id.':tool-result:'.$this->queryHash($tool, [$permissions, $arguments]);
     }
 
     private function canonicalize(array $value): array

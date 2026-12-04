@@ -10,6 +10,35 @@ class AiConnectorCredentialService
 {
     public const READ_SCOPE = 'general-leads:read';
 
+    public const DELIVERY_SCOPES = [
+        AiConnector::TOOL_META_DELIVERIES => 'meta-conversion-deliveries:read',
+        AiConnector::TOOL_GOOGLE_DELIVERIES => 'google-conversion-deliveries:read',
+    ];
+
+    public const SCOPES = [
+        self::READ_SCOPE, 'meta:read', 'meta:write', 'google:read', 'google:write',
+        self::DELIVERY_SCOPES[AiConnector::TOOL_META_DELIVERIES],
+        self::DELIVERY_SCOPES[AiConnector::TOOL_GOOGLE_DELIVERIES],
+    ];
+
+    public static function configuredScopes(AiConnector $connector): array
+    {
+        $scopes = [self::READ_SCOPE];
+        foreach (self::DELIVERY_SCOPES as $tool => $scope) {
+            if ($connector->allowsTool($tool)) {
+                $scopes[] = $scope;
+            }
+        }
+        foreach ($connector->platform_bindings ?? [] as $binding) {
+            foreach ($binding['tools'] ?? [] as $tool) {
+                if (isset(PlatformTools::CATALOG[$tool])) {
+                    $scopes[] = PlatformTools::CATALOG[$tool][1];
+                }
+            }
+        }
+        return array_values(array_unique($scopes));
+    }
+
     public function create(array $attributes): array
     {
         $secret = $this->generateSecret();
@@ -38,19 +67,22 @@ class AiConnectorCredentialService
 
         $connector->accessTokens()->whereNull('revoked_at')->update([
             'revoked_at' => now(),
+            'refresh_token_revoked_at' => now(),
         ]);
 
         return $secret;
     }
 
-    public function issueAccessToken(AiConnector $connector, array $scopes, ?string $resource = null): array
+    public function issueAccessToken(AiConnector $connector, array $scopes, ?string $resource = null, ?int $deliveryUserId = null): array
     {
         $accessToken = $this->generateAccessToken();
         $refreshToken = $this->generateRefreshToken();
         $expiresAt = now()->addMinutes(max(5, (int) $connector->access_token_ttl_minutes));
         $refreshExpiresAt = now()->addDays(30);
 
-        AiConnectorAccessToken::query()->create([
+        $deliveryGrant = array_intersect($scopes, self::DELIVERY_SCOPES)
+            ? ['delivery_customer_id' => $connector->deliveryCustomerGrant(), 'delivery_user_id' => $deliveryUserId] : [];
+        AiConnectorAccessToken::query()->create($deliveryGrant + [
             'ai_connector_id' => $connector->id,
             'access_token_encrypted' => $accessToken,
             'access_token_hash' => $this->hashAccessToken($accessToken),
@@ -85,6 +117,10 @@ class AiConnectorCredentialService
         if ((int) $existingToken->ai_connector_id !== (int) $connector->id) {
             return null;
         }
+        if (array_intersect($existingToken->scopes ?? [], self::DELIVERY_SCOPES)
+            && ($existingToken->delivery_customer_id === null || (int) $existingToken->delivery_customer_id !== $connector->deliveryCustomerGrant())) {
+            return null;
+        }
 
         $existingToken->forceFill([
             'revoked_at' => now(),
@@ -95,6 +131,7 @@ class AiConnectorCredentialService
             $connector,
             $existingToken->scopes ?: [self::READ_SCOPE],
             $existingToken->resource ?: $this->defaultResource(),
+            $existingToken->delivery_user_id,
         );
     }
 
@@ -113,7 +150,7 @@ class AiConnectorCredentialService
         return hash_hmac('sha256', 'refresh:'.$token, (string) config('app.key'));
     }
 
-    public function validScopes(?string $scope): array
+    public function validScopes(?string $scope, AiConnector $connector): array
     {
         $requested = collect(preg_split('/\s+/', trim((string) $scope)) ?: [])
             ->filter()
@@ -123,12 +160,12 @@ class AiConnectorCredentialService
             return [self::READ_SCOPE];
         }
 
-        $invalid = $requested->reject(fn ($value) => $value === self::READ_SCOPE);
-        if ($invalid->isNotEmpty()) {
+        $granted = $requested->intersect(self::configuredScopes($connector))->unique()->values();
+        if ($requested->diff(self::SCOPES)->isNotEmpty() || $granted->isEmpty()) {
             throw new \InvalidArgumentException('El scope solicitado no esta permitido para conectores IA.');
         }
 
-        return $requested->all();
+        return $granted->all();
     }
 
     private function generateClientId(): string

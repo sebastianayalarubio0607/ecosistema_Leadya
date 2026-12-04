@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -113,6 +114,26 @@ class Lead extends Model
         'meta_payload' => 'array',
         'meta_created_time' => 'datetime',
     ];
+
+    public function scopeSearchContact(Builder $query, string $term): Builder
+    {
+        $term = trim($term);
+        if ($term === '') {
+            return $query;
+        }
+
+        return $query->where(function (Builder $matches) use ($term): void {
+            if (ctype_digit($term)) {
+                $matches->where('leads.id', $term);
+            }
+
+            $pattern = '%'.$term.'%';
+            $matches->orWhere('leads.name', 'like', $pattern)
+                ->orWhere('leads.last_name', 'like', $pattern)
+                ->orWhere('leads.email', 'like', $pattern)
+                ->orWhere('leads.phone', 'like', $pattern);
+        });
+    }
 
     public function setLastNameAttribute($value)
     {

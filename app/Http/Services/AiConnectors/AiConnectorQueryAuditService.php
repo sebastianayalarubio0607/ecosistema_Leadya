@@ -19,7 +19,10 @@ class AiConnectorQueryAuditService
         Request $request,
         ?string $errorMessage = null,
     ): void {
-        AiConnectorQueryLog::query()->create([
+        $account = $request->input('params.arguments.account');
+        $context = isset(PlatformTools::CATALOG[$tool]) && is_string($account) && preg_match('/^[0-9]{1,25}$/D', $account)
+            && isset($connector->platform_bindings[PlatformTools::platform($tool)]) ? ['platform_account' => $account] : [];
+        AiConnectorQueryLog::query()->create($context + [
             'ai_connector_id' => $connector->id,
             'tool_name' => $tool,
             'query_hash' => $queryHash,

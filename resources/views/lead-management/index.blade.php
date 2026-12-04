@@ -10,7 +10,7 @@
     <x-slot name="header">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <h1 class="text-xl font-semibold text-indigo-200">Gestion de leads</h1>
-            @if(auth()->user()?->hasPermission('leadsya.dashboards.ver'))
+            @if(auth()->user()?->hasPermission('leadsya.dashboard_general.ver'))
                 <a href="{{ route('dashboard.general-leads') }}" class="inline-flex min-h-10 items-center rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm text-white/80 hover:bg-white/15">Ver Dashboard General</a>
             @endif
         </div>
@@ -49,6 +49,10 @@
             <div class="rounded-2xl border border-white/10 bg-zinc-950/25 p-4 backdrop-blur xl:col-span-9">
                 <h2 class="sr-only">Filtros</h2>
                 <form method="GET" action="{{ route('lead-management.index') }}" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
+                    <div class="sm:col-span-2">
+                        <label for="search" class="mb-1 block text-sm text-white/70">Buscar lead</label>
+                        <input id="search" name="search" type="text" maxlength="255" value="{{ request('search') }}" placeholder="ID, teléfono, correo, nombre o apellido" class="w-full rounded-xl border-white/10 bg-slate-900/60 text-white">
+                    </div>
                     @foreach([
                         ['customer_id', 'Cliente', $data['filters']['customers']],
                         ['integration_id', 'Integracion', $data['filters']['integrations']],

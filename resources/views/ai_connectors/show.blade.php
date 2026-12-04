@@ -91,21 +91,23 @@
                 </div>
             </div>
 
-            <div>
-                <p class="mb-2 text-sm text-white/50">Herramientas habilitadas</p>
-                <div class="space-y-2">
-                    @foreach($connector->allowedToolNames() as $tool)
-                        <div class="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-                            <p class="text-sm font-semibold text-white">{{ $tools[$tool] ?? $tool }}</p>
-                            <p class="text-xs text-white/50">{{ $tool }}</p>
-                        </div>
-                    @endforeach
-                </div>
-            </div>
+            @include('ai_connectors.capabilities')
         </section>
     </div>
 
     <section class="mt-4 rounded-2xl border border-white/10 bg-zinc-950/25 p-4 backdrop-blur">
+        @foreach($unconfirmedChanges as $change)
+            <form method="POST" action="{{ route('ai-connectors.update', $connector) }}" class="mb-4 space-y-2 rounded-xl border border-amber-300/30 p-3 text-sm text-white">
+                @csrf
+                @method('PUT')
+                <input type="hidden" name="review_change" value="{{ $change->id }}">
+                <p>Resultado pendiente de verificar en la plataforma · {{ \App\Http\Services\AiConnectors\PlatformTools::CATALOG[$change->tool][0] ?? $change->tool }}</p>
+                <pre class="whitespace-pre-wrap">{{ $change->details }}</pre>
+                <p>Comprueba el resultado en la cuenta antes de registrar la verificación.</p>
+                <button class="rounded border p-2" name="outcome" value="verified_applied">Verifiqué que se aplicó</button>
+                <button class="rounded border p-2" name="outcome" value="verified_not_applied">Verifiqué que no se aplicó</button>
+            </form>
+        @endforeach
         <h3 class="mb-3 text-lg font-semibold text-white">Auditoria reciente</h3>
         <div class="overflow-x-auto rounded-xl border border-white/10">
             <table class="min-w-full text-sm">
@@ -123,7 +125,7 @@
                     @forelse($connector->queryLogs as $log)
                         <tr class="hover:bg-white/5">
                             <td class="px-3 py-2">{{ optional($log->created_at)->format('Y-m-d H:i:s') }}</td>
-                            <td class="px-3 py-2">{{ $log->tool_name }}</td>
+                            <td class="px-3 py-2">{{ $log->tool_name }} @if($log->platform_account) · {{ $log->platform_account }} @endif</td>
                             <td class="px-3 py-2">{{ $log->status }}</td>
                             <td class="px-3 py-2">{{ $log->cache_hit ? 'Si' : 'No' }}</td>
                             <td class="px-3 py-2">{{ $log->duration_ms }} ms</td>

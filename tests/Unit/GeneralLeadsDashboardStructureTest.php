@@ -193,7 +193,64 @@ class GeneralLeadsDashboardStructureTest extends TestCase
             ],
         ]);
 
-        $this->assertSame(248.0, $value);
+        $this->assertSame(['total' => 248.0, 'events' => ['offsite_conversion.fb_pixel_lead' => 248.0]], $value);
+    }
+
+    public function test_meta_breakdown_uses_only_the_actions_selected_for_the_total(): void
+    {
+        $service = app(GeneralLeadsAdsLiveMetricsService::class);
+        $method = new ReflectionMethod($service, 'metaResults');
+        $actions = [
+            ['action_type' => 'lead', 'value' => '10'],
+            ['action_type' => 'omni_lead', 'value' => '10'],
+            ['action_type' => 'purchase', 'value' => '4'],
+        ];
+        $this->assertSame(['total' => 10.0, 'events' => ['lead' => 10.0]],
+            $method->invoke($service, ['objective' => 'OUTCOME_LEADS', 'actions' => $actions]));
+        $this->assertSame(['total' => 7.0, 'events' => ['__meta_unspecified__' => 7.0]],
+            $method->invoke($service, ['results' => 7, 'actions' => $actions]));
+        $this->assertSame(['total' => 5.0, 'events' => ['purchase' => 4.0, 'contact' => 1.0]],
+            $method->invoke($service, ['actions' => [$actions[2], ['action_type' => 'contact', 'value' => 1]]]));
+    }
+
+    public function test_dashboard_views_lists_and_exports_map_to_distinct_permissions(): void
+    {
+        $catalog = app(\App\Services\AccessControl\PermissionCatalog::class);
+        foreach (['general', 'gerencial'] as $dashboard) {
+            $route = 'dashboard.'.$dashboard.'-leads';
+            $permission = 'leadsya.dashboard_'.$dashboard;
+            $this->assertSame($permission.'.ver', $catalog->forRouteName($route, 'GET'));
+            $this->assertSame($permission.'.ver', $catalog->forRouteName($route.'.list', 'GET'));
+            $this->assertSame($permission.'.exportar', $catalog->forRouteName($route.'.list.export', 'GET'));
+        }
+    }
+
+    public function test_meta_popup_handles_mixed_named_and_unidentified_results_in_totals(): void
+    {
+        $service = new GeneralLeadsDashboardService(new GeneralLeadsLeadQuery);
+        $format = new ReflectionMethod($service, 'formatAds');
+        $request = Request::create('/dashboard/general-leads');
+        $costs = collect();
+        foreach (['lead' => 5, '__meta_unspecified__' => 2] as $event => $quantity) {
+            $name = $event === 'lead' ? 'Lead' : 'Sin desglose de Meta';
+            $costs->push((object) [
+                'name_value' => $name, 'cost_value' => 5, 'impressions_value' => 10, 'roas_value' => null,
+                'conversions_value' => $quantity,
+                'conversion_events_value' => [['event_id' => $event, 'name' => $name, 'conversions_value' => $quantity]],
+            ]);
+        }
+        $table = $format->invoke($service, $request, GeneralLeadsFilters::fromRequest($request),
+            'meta_campaigns', 'Campañas Meta', $costs, collect());
+        $this->assertSame('7,00', $table['totals']['conversions']);
+        $this->assertSame([5.0, 2.0], array_column($table['totals']['conversion_events'], 'quantity_value'));
+        $general = view('dashboard.general-leads.partials.ads-table', compact('table'))->render();
+        $this->assertSame(2, substr_count($general, 'title="Ver conversiones por evento"'));
+        $table['columns'] = [['key' => 'conversions', 'label' => 'Conversiones Totales']];
+        $table['enabled'] = true;
+        $gerencial = view('dashboard.partials.meta-table-section', [
+            'section' => ['title' => 'Meta', 'table' => $table], 'customerName' => '', 'periodLabel' => '',
+        ])->render();
+        $this->assertSame(1, substr_count($gerencial, 'title="Ver conversiones por evento"'));
     }
 
     public function test_google_entity_name_falls_back_to_id_when_missing(): void

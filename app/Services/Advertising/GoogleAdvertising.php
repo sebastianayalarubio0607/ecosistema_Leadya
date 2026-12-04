@@ -27,6 +27,11 @@ class GoogleAdvertising
         'conversion' => ['conversion_action', 'conversionActions', 'name,type,category,status,primary_for_goal,counting_type,click_through_lookback_window_days'],
     ];
 
+    private const FORM_FIELDS = [
+        'group' => ',cpv_bid_micros,target_cpm_micros,optimized_targeting_enabled',
+        'conversion' => ',view_through_lookback_window_days,value_settings.default_value,value_settings.always_use_default_value',
+    ];
+
     private const FIELDS = [
         'campaign' => 'name advertisingChannelType advertisingChannelSubType campaignBudget budgetSettings containsEuPoliticalAdvertising networkSettings startDateTime endDateTime trackingUrlTemplate finalUrlSuffix urlCustomParameters biddingStrategy manualCpc manualCpm manualCpv maximizeConversions maximizeConversionValue targetSpend targetCpa targetRoas targetImpressionShare targetCpm commission percentCpc fixedCpm dynamicSearchAdsSetting shoppingSetting appCampaignSetting hotelSetting geoTargetTypeSetting frequencyCaps optimizationGoalSetting selectiveOptimization paymentMode vanityPharma videoBrandSafetySuitability urlExpansionOptOut assetAutomationSettings brandGuidelinesEnabled demandGenCampaignSettings localServicesCampaignSettings',
         'group' => 'name campaign type cpcBidMicros cpmBidMicros cpvBidMicros targetCpaMicros targetCpmMicros targetRoas percentCpcBidMicros trackingUrlTemplate finalUrlSuffix urlCustomParameters optimizedTargetingEnabled targetingSetting adRotationMode displayCustomBidDimension demandGenAdGroupSettings effectiveTargetCpaMicros',
@@ -84,11 +89,11 @@ class GoogleAdvertising
         return ['rows' => $rows, 'next' => $next ? Crypt::encryptString(json_encode($next, JSON_THROW_ON_ERROR)) : null];
     }
 
-    public function find(AdvertisingAccount $account, string $resource, string $id): array
+    public function find(AdvertisingAccount $account, string $resource, string $id, bool $formFields = false): array
     {
         abort_unless(preg_match('/^[0-9A-Z_~]+$/D', $id), 404);
         [, $collection] = self::RESOURCES[$resource];
-        $result = $this->search($account, $resource, "customers/{$account->id}/{$collection}/{$id}");
+        $result = $this->search($account, $resource, "customers/{$account->id}/{$collection}/{$id}", formFields: $formFields);
         abort_unless(isset($result['results'][0]), 404, 'El recurso no pertenece a la cuenta o ya fue retirado.');
 
         return $this->row($resource, $result['results'][0]);
@@ -132,9 +137,12 @@ class GoogleAdvertising
         return ['id' => $resultId, 'after' => $payload, 'request_id' => $reply['request_id']];
     }
 
-    private function search(AdvertisingAccount $account, string $resource, ?string $name, ?string $cursor = null, ?string $parentId = null): array
+    private function search(AdvertisingAccount $account, string $resource, ?string $name, ?string $cursor = null, ?string $parentId = null, bool $formFields = false): array
     {
         [$entity, , $fields] = self::RESOURCES[$resource];
+        if ($formFields) {
+            $fields .= self::FORM_FIELDS[$resource] ?? '';
+        }
         $select = array_map(fn ($field) => $entity.'.'.$field, explode(',', $fields));
         $select[] = $entity.'.resource_name';
         if (in_array($resource, ['group', 'ad', 'asset-group'], true)) {
@@ -302,7 +310,7 @@ class GoogleAdvertising
             $settings['amountMicros'] = (string) ((int) $parts[0] * 1000000 + (int) str_pad($parts[1] ?? '', 6, '0'));
         }
         $allowed = ['name', 'amountMicros', 'totalAmountMicros', 'period', 'deliveryMethod'];
-        if (array_diff(array_keys($settings), $allowed) !== [] || isset($data['campaignBudget'])) {
+        if (array_diff(array_keys($settings), $allowed) !== [] || isset($data['campaignBudget']) || isset($settings['amountMicros'], $settings['totalAmountMicros'])) {
             throw ValidationException::withMessages(['values.budget' => 'Define un presupuesto nuevo o vincula uno existente, usando parámetros válidos.']);
         }
 
@@ -314,6 +322,9 @@ class GoogleAdvertising
 
         $temporary = "customers/{$account->id}/campaignBudgets/-1";
         $settings += ['name' => mb_substr((string) ($data['name'] ?? $before['name'] ?? 'Campaña'), 0, 180).' · '.Str::random(8), 'deliveryMethod' => 'STANDARD'];
+        if (isset($settings['totalAmountMicros'])) {
+            $settings += ['period' => 'CUSTOM_PERIOD'];
+        }
         $settings['explicitlyShared'] = false;
         $settings['resourceName'] = $temporary;
         $data['campaignBudget'] = $temporary;

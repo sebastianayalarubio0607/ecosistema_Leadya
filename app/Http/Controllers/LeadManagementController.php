@@ -122,6 +122,7 @@ class LeadManagementController extends Controller
         }
 
         $leads = $this->leads->base($filters)
+            ->searchContact((string) $request->input('search'))
             ->leftJoin('customers as c_management', 'c_management.id', '=', 'leads.customer_id')
             ->leftJoin('crm_state as cs_management', 'cs_management.id', '=', 'leads.crm_state')
             ->leftJoin('qualification as q_management', 'q_management.id', '=', 'cs_management.qualification')
@@ -168,7 +169,7 @@ class LeadManagementController extends Controller
 
     private function shouldShowTable(Request $request): bool
     {
-        foreach (['customer_id', 'integration_id', 'from', 'to', 'source', 'campaign_origin', 'plataforma', 'crm_state', 'qualification', 'lenguaje', 'geo'] as $key) {
+        foreach (['search', 'customer_id', 'integration_id', 'from', 'to', 'source', 'campaign_origin', 'plataforma', 'crm_state', 'qualification', 'lenguaje', 'geo'] as $key) {
             if ($request->filled($key)) {
                 return true;
             }

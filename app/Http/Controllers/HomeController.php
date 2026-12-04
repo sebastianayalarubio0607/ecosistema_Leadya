@@ -28,7 +28,13 @@ class HomeController extends Controller
                 'title' => 'Dashboard general',
                 'description' => 'Consulta métricas y resultados de leads.',
                 'route' => 'dashboard.general-leads',
-                'permission' => 'leadsya.dashboards.ver',
+                'permission' => 'leadsya.dashboard_general.ver',
+            ],
+            [
+                'title' => 'Dashboard gerencial',
+                'description' => 'Consulta los indicadores gerenciales de leads.',
+                'route' => 'dashboard.gerencial-leads',
+                'permission' => 'leadsya.dashboard_gerencial.ver',
             ],
             [
                 'title' => 'Integraciones',

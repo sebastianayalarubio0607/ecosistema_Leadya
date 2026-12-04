@@ -32,8 +32,8 @@ class AiConnectorOAuthTokenController extends Controller
 
     private function authorizationCode(Request $request): JsonResponse
     {
-        $connector = $this->connectorFromClientCredentials($request)
-            ?: $this->connectorFromPublicPkceClient($request);
+        $authenticatedClient = $this->connectorFromClientCredentials($request);
+        $connector = $authenticatedClient ?: $this->connectorFromPublicPkceClient($request);
         if (! $connector) {
             return $this->oauthError('invalid_client', 'Credenciales invalidas o conector inactivo.', 401);
         }
@@ -56,6 +56,7 @@ class AiConnectorOAuthTokenController extends Controller
             redirectUri: $redirectUri,
             resource: $resource,
             codeVerifier: $request->input('code_verifier'),
+            publicClient: ! $authenticatedClient,
         );
 
         if (! $authorizationCode) {
@@ -66,6 +67,7 @@ class AiConnectorOAuthTokenController extends Controller
             $connector,
             $authorizationCode->scopes ?: [AiConnectorCredentialService::READ_SCOPE],
             $resource,
+            $authorizationCode->user_id,
         ));
     }
 
@@ -98,7 +100,7 @@ class AiConnectorOAuthTokenController extends Controller
         }
 
         try {
-            $scopes = $this->credentials->validScopes($request->input('scope'));
+            $scopes = $this->credentials->validScopes($request->input('scope'), $connector);
         } catch (\InvalidArgumentException $exception) {
             return $this->oauthError('invalid_scope', $exception->getMessage(), 400);
         }

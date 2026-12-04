@@ -1,7 +1,7 @@
 @extends('meta.layout')
 
 @section('title', 'Conectores IA')
-@section('subtitle', 'Conectores MCP de solo lectura para datos agregados del dashboard general de leads')
+@section('subtitle', 'Conexiones MCP con permisos de LeadsQuality, Meta Ads y Google Ads')
 
 @section('header_actions')
     <a href="{{ route('ai-connectors.create') }}"

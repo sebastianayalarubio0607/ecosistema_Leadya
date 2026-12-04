@@ -8,7 +8,9 @@
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <h1 class="text-xl font-semibold text-indigo-200">{{ $data['title'] }}</h1>
             <div class="flex flex-wrap gap-2">
+                @if(auth()->user()->hasPermission('leadsya.dashboard_general.exportar'))
                 <a href="{{ $data['export_url'] }}" class="inline-flex min-h-10 items-center rounded-xl border border-emerald-300/25 bg-emerald-500/15 px-4 py-2 text-sm font-semibold text-emerald-100 hover:bg-emerald-500/25">Descargar toda la tabla Excel</a>
+                @endif
                 <a href="{{ $data['back_url'] }}" class="inline-flex min-h-10 items-center rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm text-white/80 hover:bg-white/15">Volver A Dashboard</a>
             </div>
         </div>

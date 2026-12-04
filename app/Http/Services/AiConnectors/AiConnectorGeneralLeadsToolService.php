@@ -144,14 +144,21 @@ class AiConnectorGeneralLeadsToolService
             'generated_at' => now(config('app.timezone'))->toIso8601String(),
             'period' => $dashboard['header']['period'],
             'filters' => $filters->query(),
-            'summary' => $this->summaryPayload($dashboard['summary']),
-            'breakdowns' => $this->breakdownPayload($dashboard['breakdowns']),
-            'funnels' => $this->funnelsPayload($dashboard['funnels']),
-            'notes' => $dashboard['notes'] ?? [],
         ];
+        if ($connector->allowsTool(AiConnector::TOOL_SUMMARY)) {
+            $payload['summary'] = $this->summaryPayload($dashboard['summary'], $connector);
+        }
+        if ($connector->allowsTool(AiConnector::TOOL_BREAKDOWNS)) {
+            $payload['breakdowns'] = $this->breakdownPayload($dashboard['breakdowns']);
+        }
+        if ($connector->allowsTool(AiConnector::TOOL_FUNNELS)) {
+            $payload['funnels'] = $this->funnelsPayload($dashboard['funnels']);
+            $payload['notes'] = Arr::only($dashboard['notes'] ?? [], ['history']);
+        }
 
         if (($query['include_costs'] ?? false) && $connector->allow_ad_metrics && $connector->allowsTool(AiConnector::TOOL_COSTS)) {
             $payload['costs'] = $this->costPayload($this->dashboard->costSummary($filters));
+            $payload['notes'] = ($payload['notes'] ?? []) + Arr::only($dashboard['notes'] ?? [], ['costs']);
         }
 
         return $this->sanitizer->sanitize($payload);
@@ -168,7 +175,7 @@ class AiConnectorGeneralLeadsToolService
             'generated_at' => now(config('app.timezone'))->toIso8601String(),
             'period' => $dashboard['header']['period'],
             'filters' => $filters->query(),
-            'summary' => $this->summaryPayload($dashboard['summary']),
+            'summary' => $this->summaryPayload($dashboard['summary'], $connector),
         ]);
     }
 
@@ -209,6 +216,11 @@ class AiConnectorGeneralLeadsToolService
         $shell = $this->dashboard->shell($filters);
 
         if ($connector->customer_id) {
+            $integrations = \App\Models\Integration::query()->where('customer_id', $connector->customer_id)->pluck('id')->flip();
+            $shell['filters']['integrations'] = array_values(array_filter(
+                $shell['filters']['integrations'],
+                fn ($option) => $option['value'] === '' || $integrations->has($option['value'])
+            ));
             $shell['filters']['customers'] = array_values(array_filter(
                 $shell['filters']['customers'],
                 fn ($option) => (string) ($option['value'] ?? '') === (string) $connector->customer_id
@@ -264,9 +276,9 @@ class AiConnectorGeneralLeadsToolService
         ]);
     }
 
-    private function summaryPayload(array $summary): array
+    private function summaryPayload(array $summary, AiConnector $connector): array
     {
-        return [
+        $payload = [
             'total' => (int) ($summary['total'] ?? 0),
             'managed' => (int) ($summary['managed'] ?? 0),
             'unmanaged' => (int) ($summary['unmanaged'] ?? 0),
@@ -279,8 +291,12 @@ class AiConnectorGeneralLeadsToolService
                     'numeric' => $this->moneyToFloat((string) data_get($summary, 'sales.value', '$ 0,00')),
                 ],
             ],
-            'missing_funnels' => $summary['missing_funnels'] ?? [],
         ];
+        if ($connector->allowsTool(AiConnector::TOOL_FUNNELS)) {
+            $payload['missing_funnels'] = $summary['missing_funnels'] ?? [];
+        }
+
+        return $payload;
     }
 
     private function breakdownPayload(array $breakdowns): array

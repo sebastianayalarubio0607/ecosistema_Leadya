@@ -8,11 +8,19 @@
             @forelse($records as $record)
                 <article class="flex flex-col gap-3 p-5 hover:bg-white/[.03] sm:flex-row sm:items-start sm:justify-between">
                     <div class="min-w-0 flex-1">
-                        @include('advertising.operation-summary')
-                        @if($record->status === 'external')
-                            <a class="mt-2 inline-flex rounded-lg border border-violet-300/20 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-100 hover:bg-violet-500/20" href="{{ route('advertising.index', ['customer_id' => $record->customer_id, 'connection' => $record->platform.':'.$record->account, 'resource' => $record->resource, 'page' => $record->page_id]) }}">Ir a la cuenta publicitaria</a>
-                        @endif
-                        @if(!$isAlerts)
+                        @php
+                            $groupedLog = \App\Services\Advertising\AdvertisingLog::grouped($record);
+                        @endphp
+                        @if($groupedLog)
+                            @include('advertising.grouped-operation')
+                        @else
+                            @include('advertising.operation-summary')
+                            @if($record->status === 'external')
+                                <a class="mt-2 inline-flex rounded-lg border border-violet-300/20 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-100 hover:bg-violet-500/20" href="{{ route('advertising.index', ['customer_id' => $record->customer_id, 'connection' => $record->platform.':'.$record->account, 'resource' => $record->resource, 'page' => $record->page_id]) }}">Ir a la cuenta publicitaria</a>
+                            @endif
+                            @if(in_array($record->action, ['compose', 'duplicate'], true))
+                            @include('advertising.meta-operation-details')
+                            @elseif(!$isAlerts)
                             @if($record->provider_request_id)<p class="mt-1 break-all text-xs text-white/55">Referencia de la plataforma {{ $record->provider_request_id }}</p>@endif
                             @if($record->before || $record->after)
                                 <details class="mt-3 rounded-xl border border-white/10 bg-slate-950/40 p-3 text-xs">
@@ -22,6 +30,7 @@
                                         <div class="min-w-0"><p class="font-semibold text-white/75">Cambios enviados y confirmados</p><pre class="mt-1 max-h-72 overflow-auto rounded-lg border border-white/10 bg-slate-950/50 p-3 text-white/80">{{ $record->after ? json_encode($record->after, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) : '—' }}</pre></div>
                                     </div>
                                 </details>
+                            @endif
                             @endif
                         @endif
                     </div>

@@ -19,7 +19,9 @@ class AiConnectorOAuthAuthorizationService
     ): string {
         $code = $this->generateCode();
 
-        AiConnectorOauthAuthorizationCode::query()->create([
+        $deliveryGrant = array_intersect($scopes, AiConnectorCredentialService::DELIVERY_SCOPES)
+            ? ['delivery_customer_id' => $connector->deliveryCustomerGrant()] : [];
+        AiConnectorOauthAuthorizationCode::query()->create($deliveryGrant + [
             'ai_connector_id' => $connector->id,
             'user_id' => $user->id,
             'code_hash' => $this->hashCode($code),
@@ -40,6 +42,7 @@ class AiConnectorOAuthAuthorizationService
         string $redirectUri,
         string $resource,
         ?string $codeVerifier,
+        bool $publicClient = false,
     ): ?AiConnectorOauthAuthorizationCode {
         $authorizationCode = AiConnectorOauthAuthorizationCode::query()
             ->with('connector')
@@ -53,6 +56,11 @@ class AiConnectorOAuthAuthorizationService
         if ((int) $authorizationCode->ai_connector_id !== (int) $connector->id) {
             return null;
         }
+        if (array_intersect($authorizationCode->scopes ?? [], AiConnectorCredentialService::DELIVERY_SCOPES)
+            && (! $authorizationCode->user_id || $authorizationCode->delivery_customer_id === null
+                || (int) $authorizationCode->delivery_customer_id !== $connector->deliveryCustomerGrant())) {
+            return null;
+        }
 
         if (! hash_equals((string) $authorizationCode->redirect_uri, $redirectUri)) {
             return null;
@@ -62,13 +70,18 @@ class AiConnectorOAuthAuthorizationService
             return null;
         }
 
+        if ($publicClient && (! $authorizationCode->code_challenge || (array_diff($authorizationCode->scopes ?? [], [AiConnectorCredentialService::READ_SCOPE]) && $authorizationCode->code_challenge_method !== 'S256'))) {
+            return null;
+        }
+
         if (! $this->validPkce($authorizationCode, $codeVerifier)) {
             return null;
         }
 
-        $authorizationCode->forceFill(['used_at' => now()])->save();
+        $claimed = AiConnectorOauthAuthorizationCode::whereKey($authorizationCode->id)->whereNull('used_at')
+            ->where('expires_at', '>', now())->update(['used_at' => now()]);
 
-        return $authorizationCode;
+        return $claimed ? $authorizationCode : null;
     }
 
     public function hashCode(string $code): string

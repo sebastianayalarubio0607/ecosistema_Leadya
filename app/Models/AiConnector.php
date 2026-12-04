@@ -17,6 +17,13 @@ class AiConnector extends Model
     public const TOOL_FILTER_OPTIONS = 'get_general_leads_filter_options';
     public const TOOL_COSTS = 'get_general_leads_costs';
     public const TOOL_AD_METRICS = 'get_general_leads_ad_metrics';
+    public const TOOL_META_DELIVERIES = 'get_meta_conversion_deliveries';
+    public const TOOL_GOOGLE_DELIVERIES = 'get_google_ads_conversion_deliveries';
+
+    public const DELIVERY_PERMISSIONS = [
+        self::TOOL_META_DELIVERIES => 'leadsya.conectores_ia.consultar_envios_meta',
+        self::TOOL_GOOGLE_DELIVERIES => 'leadsya.conectores_ia.consultar_envios_google_ads',
+    ];
 
     public const AVAILABLE_TOOLS = [
         self::TOOL_SNAPSHOT => 'Snapshot agregado',
@@ -26,6 +33,8 @@ class AiConnector extends Model
         self::TOOL_FILTER_OPTIONS => 'Opciones de filtros',
         self::TOOL_COSTS => 'Costos agregados',
         self::TOOL_AD_METRICS => 'Metricas de pauta agregadas',
+        self::TOOL_META_DELIVERIES => 'Consultar envíos y registros de conversiones de Meta Ads',
+        self::TOOL_GOOGLE_DELIVERIES => 'Consultar envíos y registros de conversiones de Google Ads',
     ];
 
     public const AD_TOOLS = [
@@ -44,6 +53,8 @@ class AiConnector extends Model
         'is_active',
         'allow_ad_metrics',
         'allowed_tools',
+        'delivery_all_customers',
+        'platform_bindings',
         'allowed_origins',
         'max_requests_per_minute',
         'max_requests_per_day',
@@ -61,6 +72,8 @@ class AiConnector extends Model
         'is_active' => 'boolean',
         'allow_ad_metrics' => 'boolean',
         'allowed_tools' => 'array',
+        'delivery_all_customers' => 'boolean',
+        'platform_bindings' => 'array',
         'allowed_origins' => 'array',
         'last_used_at' => 'datetime',
         'last_rotated_at' => 'datetime',
@@ -109,10 +122,11 @@ class AiConnector extends Model
 
     public function allowedToolNames(): array
     {
-        $tools = $this->allowed_tools ?: self::defaultTools();
+        $tools = $this->allowed_tools ?? self::defaultTools();
 
         return collect($tools)
             ->filter(fn ($tool) => array_key_exists($tool, self::AVAILABLE_TOOLS))
+            ->filter(fn ($tool) => ! isset(self::DELIVERY_PERMISSIONS[$tool]) || $this->deliveryCustomerGrant() !== null)
             ->filter(fn ($tool) => $this->allow_ad_metrics || ! in_array($tool, self::AD_TOOLS, true))
             ->unique()
             ->values()
@@ -122,6 +136,12 @@ class AiConnector extends Model
     public function allowsTool(string $tool): bool
     {
         return in_array($tool, $this->allowedToolNames(), true);
+    }
+
+    // Zero represents an explicit "Todos los clientes" grant. A deleted customer leaves no grant.
+    public function deliveryCustomerGrant(): ?int
+    {
+        return $this->customer_id !== null ? (int) $this->customer_id : ($this->delivery_all_customers ? 0 : null);
     }
 
     public function maskedClientSecret(): string

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Http\Services\AiConnectors\AiConnectorCredentialService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -9,6 +10,8 @@ class AiConnectorAccessToken extends Model
 {
     protected $fillable = [
         'ai_connector_id',
+        'delivery_customer_id',
+        'delivery_user_id',
         'access_token_encrypted',
         'access_token_hash',
         'refresh_token_encrypted',
@@ -56,6 +59,26 @@ class AiConnectorAccessToken extends Model
     public function hasScope(string $scope): bool
     {
         return in_array($scope, $this->scopes ?: [], true);
+    }
+
+    public function deliveryUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'delivery_user_id');
+    }
+
+    public function allowsDelivery(AiConnector $connector, string $tool): bool
+    {
+        if (! $connector->allowsTool($tool) || ! $this->hasScope(AiConnectorCredentialService::DELIVERY_SCOPES[$tool])
+            || $this->delivery_customer_id === null || (int) $this->delivery_customer_id !== $connector->deliveryCustomerGrant()) {
+            return false;
+        }
+        if ($this->delivery_user_id === null) {
+            return true;
+        }
+        $user = $this->deliveryUser;
+        return $user && $user->estado_suscripcion && $user->estado_logueo === 'activo'
+            && ($user->isSuperAdmin() || ($user->hasPermission(AiConnector::DELIVERY_PERMISSIONS[$tool])
+                && $user->customers()->whereKey($connector->customer_id)->exists()));
     }
 
     public function refreshTokenIsUsable(): bool
